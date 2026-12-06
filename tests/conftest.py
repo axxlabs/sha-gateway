@@ -17,7 +17,7 @@ import websockets
 from sha_gateway.app import create_app
 from sha_gateway.certs import device_message, handshake_message, new_key, public_b64, sign, verify
 from sha_gateway.config import Settings
-from sha_gateway.protocol import TO_COMPUTER, TO_DEVICE, Auth, Cert, DevAuth, Hello, Ready, b64
+from sha_gateway.protocol import COMPUTER_FEATURES, TO_COMPUTER, TO_DEVICE, Auth, Cert, DevAuth, Hello, Ready, b64
 
 
 def free_port() -> int:
@@ -34,6 +34,7 @@ class Gateway:
         self.tunnel_url = f"ws://127.0.0.1:{port}/v1/tunnel"
         self.device_url = f"ws://127.0.0.1:{port}/v1/device"
         self.hub = app.state.hub
+        self.control_socket = f"sha-gateway-test-{port}"
 
 
 @pytest.fixture
@@ -43,6 +44,7 @@ async def gateway(tmp_path: Path):
         signing_key_file=tmp_path / "gateway.key",
         vapid_key_file=tmp_path / "vapid.pem",
         public_url=f"http://127.0.0.1:{port}",
+        control_socket=f"sha-gateway-test-{port}",
     )
     app = create_app(settings)
     server = uvicorn.Server(
@@ -57,8 +59,9 @@ async def gateway(tmp_path: Path):
 
 
 class Computer:
-    def __init__(self, gateway: Gateway, name: str = "Home") -> None:
+    def __init__(self, gateway: Gateway, name: str = "Home", features: tuple[str, ...] = COMPUTER_FEATURES) -> None:
         self.gateway = gateway
+        self.features = list(features)  # (): a computer from before the gateway's release hint
         self.key = new_key()
         self.instance = public_b64(self.key)
         self.name = name
@@ -75,7 +78,14 @@ class Computer:
         signer = new_key() if tamper else self.key
         sig = sign(signer, handshake_message(hello.nonce, self.instance))
         await self.ws.send(
-            Auth(instance=self.instance, nonce=my_nonce, sig=sig, certs=self.certs, name=self.name).model_dump_json()
+            Auth(
+                instance=self.instance,
+                nonce=my_nonce,
+                sig=sig,
+                certs=self.certs,
+                name=self.name,
+                features=self.features,
+            ).model_dump_json()
         )
         self.ready = Ready.model_validate_json(await self.ws.recv())
         assert verify(hello.gateway, handshake_message(my_nonce), self.ready.sig)

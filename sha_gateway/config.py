@@ -25,6 +25,8 @@ class Settings:
     # Problem reports (SPEC §7.7): a private GitHub repository and a token file; without both, reports are off.
     reports_repo: str = ""
     github_token_file: Path | None = None
+    # The control socket's name (SPEC §7.2): an abstract Unix socket, for the operator's update script. "" is off.
+    control_socket: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -44,4 +46,5 @@ class Settings:
             app_origins=origins,
             reports_repo=os.environ.get("SHA_GW_REPORTS_REPO", ""),
             github_token_file=Path(t) if (t := os.environ.get("SHA_GW_GITHUB_TOKEN_FILE")) else None,
+            control_socket=os.environ.get("SHA_GW_CONTROL_SOCKET", "sha-gateway-control"),
         )

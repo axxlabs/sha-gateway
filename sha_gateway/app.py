@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import JSONResponse
 
-from . import __version__
+from . import __version__, control
 from .billing import Billing, make_billing
 from .certs import load_or_create_key, public_b64
 from .config import Settings
@@ -43,7 +43,10 @@ def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         sweeper = asyncio.create_task(reports.sweep_forever())
+        server = await control.serve(hub, settings.control_socket)
         yield
+        if server is not None:
+            server.close()
         sweeper.cancel()
         await http.aclose()
 

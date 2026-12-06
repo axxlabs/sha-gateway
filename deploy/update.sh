@@ -7,7 +7,7 @@
 # release runs from sha-gateway-update@release.timer every minute and does nothing when its tag hasn't moved; main
 # runs only when the developer asks (scripts/staging.sh in sha-root), never on a timer. A new commit is tested and
 # built from a clean copy first; only then does its service restart, so a broken commit never stops the running
-# gateway.
+# gateway. Before a release restarts the gateway, the running one tells its computers a release may be out.
 # Nothing from the repo runs outside a container: this script is the operator's copy (/usr/local/bin), and so are
 # the deploy files it uses (compose.yaml, Caddyfile, .env, secrets in /opt/sha-gateway-live), replaced by hand when
 # they change. The checkout is only fetched and archived.
@@ -24,7 +24,7 @@ for a in "$@"; do
 done
 # One run at a time on this server, whichever channel: two at once recreate the same containers (seen 2026-12-01:
 # a run by hand during the timer's failed with a name conflict). A run that finds the lock taken leaves it.
-exec 9>"/tmp/sha-gateway-update.lock"
+exec 9>"${SHA_GW_UPDATE_LOCK:-/tmp/sha-gateway-update.lock}"
 # The timer's runs (release) leave a busy lock; one asked for by hand (main, scripts/staging.sh) waits its turn
 # (seen 2026-12-03: a staging deploy during a timer run did nothing and said nothing).
 if [[ $channel == main ]]; then flock 9; else flock -n 9 || exit 0; fi
@@ -85,7 +85,15 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv 
 docker build -q -t "localhost/sha-gateway:$channel" -f "$work/deploy/Containerfile" \
   --build-arg SHA_BUILD="${commit:0:7}" --build-arg SHA_RELEASE="$number" "$work" >/dev/null
 # The project keeps its name ("deploy"), so its volumes (the gateways' keys) are the same ones.
-docker compose -p deploy --project-directory "$LIVE" -f "$LIVE/compose.yaml" --profile staging \
-  up -d --no-build "$service" caddy
+compose=(docker compose -p deploy --project-directory "$LIVE" -f "$LIVE/compose.yaml" --profile staging)
+if [[ $channel == release ]]; then
+  # A new release, built and about to run: first the running gateway tells its connected computers one may be
+  # out, so they look now instead of at their next hourly check (SPEC §3.9). Asked inside its container, over its
+  # control socket; a few seconds at most. No answer (a gateway from before this, one that isn't running, a stuck
+  # one) changes nothing here: the update goes on, and computers find the release on their own.
+  timeout 20 "${compose[@]}" exec -T "$service" python -m sha_gateway.announce \
+    || echo "update.sh: no release hint sent; computers find the release at their next check" >&2
+fi
+"${compose[@]}" up -d --no-build "$service" caddy
 echo "$commit $number" > "$built"
 echo "running ${commit:0:12} as $service${number:+ (release $number)}"

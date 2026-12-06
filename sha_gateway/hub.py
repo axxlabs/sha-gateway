@@ -50,6 +50,7 @@ class Computer:
     conn: Conn
     instance: str
     devices: set[str] = field(default_factory=set)  # device keys whose certificates it presented or was issued
+    features: frozenset[str] = frozenset()  # what it said it supports (SPEC §6.5)
 
 
 class Hub:
@@ -73,9 +74,11 @@ class Hub:
 
     # -- computers
 
-    async def attach_computer(self, conn: Conn, instance: str, devices: set[str]) -> None:
+    async def attach_computer(
+        self, conn: Conn, instance: str, devices: set[str], features: frozenset[str] = frozenset()
+    ) -> None:
         old = self.computers.get(instance)
-        self.computers[instance] = Computer(conn, instance, set(devices))
+        self.computers[instance] = Computer(conn, instance, set(devices), features)
         if old is not None:
             with contextlib.suppress(Exception):
                 await old.conn.close(4409)
@@ -100,6 +103,15 @@ class Hub:
 
     def computer(self, instance: str) -> Computer | None:
         return self.computers.get(instance)
+
+    async def announce_release(self) -> int:
+        """Tell every connected computer that understands it that a release may be out (SPEC §3.9, §7.2): all at
+        once, each send given a few seconds, so one stuck connection holds nobody up. Returns how many were told."""
+        from .protocol import Release
+
+        conns = [c.conn for c in self.computers.values() if "release" in c.features]
+        sent = await asyncio.gather(*(_safe_send(conn, Release()) for conn in conns))
+        return sum(sent)
 
     # -- devices
 
@@ -155,9 +167,15 @@ def _device_status(dev: str, online: bool):
     return DeviceStatus(dev=dev, online=online)
 
 
-async def _safe_send(conn: Conn, frame) -> None:
-    with contextlib.suppress(Exception):
-        await asyncio.wait_for(conn.send_frame(frame), timeout=5)
+SEND_TIMEOUT = 5
+
+
+async def _safe_send(conn: Conn, frame) -> bool:
+    try:
+        await asyncio.wait_for(conn.send_frame(frame), timeout=SEND_TIMEOUT)
+    except Exception:
+        return False
+    return True
 
 
 async def _safe_close(conn: Conn, code: int) -> None:
