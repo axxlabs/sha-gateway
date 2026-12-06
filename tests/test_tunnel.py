@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
 """The gateway end to end: tunnels, devices, pairing rendezvous, routing, revocation, and that it keeps and
-logs nothing (SPEC §6, §7, §11.6)."""
+logs nothing (SPEC §6, §7)."""
 
 import asyncio
 import logging
@@ -189,7 +189,7 @@ async def test_the_gateway_serves_no_pages(gateway):
 
 
 async def test_nothing_is_written_and_nothing_identifying_is_logged(gateway, computer, tmp_path, caplog):
-    """SPEC §6.7, §11.6: relaying writes no file and logs no device ids, tags, certificates or boxes."""
+    """SPEC §6.7: relaying writes no file and logs no device ids, tags, certificates or boxes."""
     caplog.set_level(logging.DEBUG)
     await computer.connect()
     before = {p: p.stat().st_mtime for p in tmp_path.rglob("*")}

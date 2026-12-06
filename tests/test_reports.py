@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""Problem reports (SPEC §7.7, §11.10): fenced, @-free, rate-limited, off without a repository, swept."""
+"""Problem reports (SPEC §7.7): fenced, @-free, rate-limited, off without a repository, swept."""
 
 import datetime as dt
 import json
