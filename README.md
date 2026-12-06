@@ -47,7 +47,10 @@ A computer set to update by itself matches its gateway's release: the gateway te
 when it connects, and just before a release restarts the gateway the script has the running one tell its
 connected computers the number that is coming (`python -m sha_gateway.announce <number>`, inside the container).
 The number only says which release: a computer fetches it from its own source and checks it with its own keys,
-and never goes back to an older one. It never holds up the gateway's update.
+and never goes back to an older one. It never holds up the gateway's update. Until a computer is on the
+gateway's release it serves nothing and its app says why (both releases, how the update stands); a computer or
+gateway built without a release number is never held back. A computer updated by hand
+past its gateway's release waits the same way, until the gateway catches up.
 
 ### Problem reports
 

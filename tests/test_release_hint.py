@@ -35,6 +35,8 @@ async def test_a_computer_is_told_the_gateways_version_each_time_it_connects(gat
     c = Computer(gateway)
     await c.connect()
     assert c.gateway_release == sha_gateway.__version__
+    # Its `hello` says it will: a computer forgets another gateway's release when one doesn't (SPEC §3.9).
+    assert "gateway_release" in c.gateway_features
     await c.ws.close()
     await c.connect()
     assert c.gateway_release == sha_gateway.__version__

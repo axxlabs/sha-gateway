@@ -75,6 +75,7 @@ class Computer:
         self.ws = await websockets.connect(self.gateway.tunnel_url, max_size=3_000_000)
         hello = Hello.model_validate_json(await self.ws.recv())
         self.pin = hello.gateway
+        self.gateway_features = hello.features
         my_nonce = b64(os.urandom(32))
         signer = new_key() if tamper else self.key
         sig = sign(signer, handshake_message(hello.nonce, self.instance))
