@@ -104,13 +104,15 @@ class Hub:
     def computer(self, instance: str) -> Computer | None:
         return self.computers.get(instance)
 
-    async def announce_release(self) -> int:
-        """Tell every connected computer that understands it that a release may be out (SPEC §3.9, §7.2): all at
-        once, each send given a few seconds, so one stuck connection holds nobody up. Returns how many were told."""
-        from .protocol import Release
+    async def announce_release(self, number: int) -> int:
+        """Tell every connected computer that understands it which release this gateway is about to run (SPEC
+        §3.9, §7.2): all at once, each send given a few seconds, so one stuck connection holds nobody up. Returns
+        how many were told."""
+        from .protocol import GatewayRelease
 
-        conns = [c.conn for c in self.computers.values() if "release" in c.features]
-        sent = await asyncio.gather(*(_safe_send(conn, Release()) for conn in conns))
+        frame = GatewayRelease(version=f"release {number}")
+        conns = [c.conn for c in self.computers.values() if "gateway_release" in c.features]
+        sent = await asyncio.gather(*(_safe_send(conn, frame) for conn in conns))
         return sum(sent)
 
     # -- devices

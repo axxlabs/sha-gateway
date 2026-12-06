@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
+from . import __version__
 from . import push as push_relay
 from .billing import Billing
 from .certs import cert_valid, handshake_message, issue_cert, public_b64, sign, verify
@@ -28,6 +29,7 @@ from .protocol import (
     DevE2E,
     DeviceStatus,
     DevPair,
+    GatewayRelease,
     Hello,
     Notice,
     Pair,
@@ -102,6 +104,8 @@ async def serve_tunnel(
     rejected = [c.device for c in auth.certs if c.device not in routes]
     await conn.send_frame(Ready(sig=sign(key, handshake_message(auth.nonce)), routes=routes, rejected=rejected))
     # After Ready: it may send device statuses
+    if "gateway_release" in auth.features:  # on every connection: a computer that was away catches up (SPEC §3.9)
+        await conn.send_frame(GatewayRelease(version=__version__))
     await hub.attach_computer(conn, instance, set(routes), frozenset(auth.features))
     log.info("computer connected (%d devices, %d rejected)", len(routes), len(rejected))
     try:

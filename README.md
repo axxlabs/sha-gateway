@@ -43,10 +43,11 @@ newest signed `release-N` tag and restarts the gateway only once that worked; `s
 commit of `main` for a staging gateway (`SHA_STAGING_DOMAIN` in the `.env`), with keys and a network of its own
 and no secrets, only when the developer asks, never on a timer. The script and the deploy files it uses are the operator's copies (`/usr/local/bin`,
 `/opt/sha-gateway-live`), installed from this repo by hand: nothing a push changes runs outside a container.
-Just before a release restarts the gateway, the script has the running one tell its connected computers that a
-release may be out (`python -m sha_gateway.announce`, inside the container), so they look for theirs now rather
-than at their next hourly check. The message is empty: a computer only ever takes a release from its own source,
-checked with its own keys. It never holds up the gateway's update.
+A computer set to update by itself matches its gateway's release: the gateway tells each computer its version
+when it connects, and just before a release restarts the gateway the script has the running one tell its
+connected computers the number that is coming (`python -m sha_gateway.announce <number>`, inside the container).
+The number only says which release: a computer fetches it from its own source and checks it with its own keys,
+and never goes back to an older one. It never holds up the gateway's update.
 
 ### Problem reports
 

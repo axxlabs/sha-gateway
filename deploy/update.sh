@@ -7,7 +7,7 @@
 # release runs from sha-gateway-update@release.timer every minute and does nothing when its tag hasn't moved; main
 # runs only when the developer asks (scripts/staging.sh in sha-root), never on a timer. A new commit is tested and
 # built from a clean copy first; only then does its service restart, so a broken commit never stops the running
-# gateway. Before a release restarts the gateway, the running one tells its computers a release may be out.
+# gateway. Before a release restarts the gateway, the running one tells its computers which release is coming.
 # Nothing from the repo runs outside a container: this script is the operator's copy (/usr/local/bin), and so are
 # the deploy files it uses (compose.yaml, Caddyfile, .env, secrets in /opt/sha-gateway-live), replaced by hand when
 # they change. The checkout is only fetched and archived.
@@ -87,12 +87,12 @@ docker build -q -t "localhost/sha-gateway:$channel" -f "$work/deploy/Containerfi
 # The project keeps its name ("deploy"), so its volumes (the gateways' keys) are the same ones.
 compose=(docker compose -p deploy --project-directory "$LIVE" -f "$LIVE/compose.yaml" --profile staging)
 if [[ $channel == release ]]; then
-  # A new release, built and about to run: first the running gateway tells its connected computers one may be
-  # out, so they look now instead of at their next hourly check (SPEC §3.9). Asked inside its container, over its
-  # control socket; a few seconds at most. No answer (a gateway from before this, one that isn't running, a stuck
-  # one) changes nothing here: the update goes on, and computers find the release on their own.
-  timeout 20 "${compose[@]}" exec -T "$service" python -m sha_gateway.announce \
-    || echo "update.sh: no release hint sent; computers find the release at their next check" >&2
+  # A new release, built and about to run: first the running gateway tells its connected computers its number,
+  # so those that match their gateway start on it now (SPEC §3.9). Asked inside its container, over its control
+  # socket; a few seconds at most. No answer (a gateway from before this, one that isn't running, a stuck one)
+  # changes nothing here: the update goes on, and computers learn the release when they connect again.
+  timeout 20 "${compose[@]}" exec -T "$service" python -m sha_gateway.announce "$number" \
+    || echo "update.sh: release $number not announced; computers learn it when they connect again" >&2
 fi
 "${compose[@]}" up -d --no-build "$service" caddy
 echo "$commit $number" > "$built"

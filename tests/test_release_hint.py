@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""The release hint (SPEC §3.9, §7.2): before the hosted gateway restarts onto a new release, the running one
-tells every connected computer a release may be out. Asked over the control socket by the operator's update
-script; a hint that can't be sent never stops the update."""
+"""The gateway's release (SPEC §3.9, §7.2): every computer is told the gateway's version when it connects, and
+before the hosted gateway restarts onto a new release the running one tells every connected computer its number.
+Asked over the control socket by the operator's update script; an announcement that can't be sent never stops the
+update."""
 
 import asyncio
 import logging
@@ -16,34 +17,53 @@ from pathlib import Path
 import pytest
 
 from sha_gateway import announce, control, hub
-from sha_gateway.protocol import Ping, Release
+from sha_gateway.protocol import GatewayRelease, Ping
 
 from .conftest import Computer
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def ask(gateway, timeout: float = 5) -> int:
-    return await asyncio.to_thread(announce.announce, gateway.control_socket, timeout)
+async def ask(gateway, number: int = 9, timeout: float = 5) -> int:
+    return await asyncio.to_thread(announce.announce, gateway.control_socket, number, timeout)
+
+
+async def test_a_computer_is_told_the_gateways_version_each_time_it_connects(gateway):
+    """So one that was offline catches up; the version is the one `/.well-known/sha-gateway.json` says."""
+    import sha_gateway
+
+    c = Computer(gateway)
+    await c.connect()
+    assert c.gateway_release == sha_gateway.__version__
+    await c.ws.close()
+    await c.connect()
+    assert c.gateway_release == sha_gateway.__version__
+
+
+async def test_a_computer_from_before_it_gets_no_version(gateway):
+    old = Computer(gateway, features=("release",))  # what a build with the earlier, empty hint listed
+    await old.connect()
+    await old.send(Ping())
+    assert (await old.recv()).t == "pong"  # nothing came before it
 
 
 async def test_every_connected_computer_is_told(gateway):
     computers = [Computer(gateway) for _ in range(3)]
     for c in computers:
         await c.connect()
-    assert await ask(gateway) == 3
+    assert await ask(gateway, 12) == 3
     for c in computers:
-        assert isinstance(await c.recv(), Release)
+        assert await c.recv() == GatewayRelease(version="release 12")
 
 
-async def test_the_hint_carries_nothing(gateway, computer):
-    """No number, no address: a computer has nothing of the gateway's to believe."""
+async def test_the_announcement_carries_only_the_number(gateway, computer):
+    """No address, no hash: what the release is comes from the computer's own source and keys."""
     await computer.connect()
-    await ask(gateway)
-    assert await asyncio.wait_for(computer.ws.recv(), 3) == '{"t":"release"}'
+    await ask(gateway, 12)
+    assert await asyncio.wait_for(computer.ws.recv(), 3) == '{"t":"gateway_release","version":"release 12"}'
 
 
-async def test_a_computer_from_before_the_hint_isnt_sent_it(gateway, computer):
+async def test_a_computer_from_before_it_isnt_sent_it(gateway, computer):
     """Optional frames go only to a side that lists the feature (SPEC §6.5)."""
     old = Computer(gateway, features=())
     await old.connect()
@@ -51,7 +71,7 @@ async def test_a_computer_from_before_the_hint_isnt_sent_it(gateway, computer):
     assert await ask(gateway) == 1
     await old.send(Ping())
     assert (await old.recv()).t == "pong"  # nothing came before it
-    assert isinstance(await computer.recv(), Release)
+    assert isinstance(await computer.recv(), GatewayRelease)
 
 
 async def test_with_nobody_connected_it_answers_zero(gateway):
@@ -86,11 +106,11 @@ async def test_a_stuck_or_broken_connection_holds_nobody_up(monkeypatch):
     monkeypatch.setattr(hub, "SEND_TIMEOUT", 0.2)
     h, fine = hub.Hub(), [Fine(), Fine()]
     for i, conn in enumerate([Stuck(), fine[0], Broken(), fine[1]]):
-        await h.attach_computer(conn, f"instance-{i}", set(), frozenset({"release"}))
+        await h.attach_computer(conn, f"instance-{i}", set(), frozenset({"gateway_release"}))
     started = time.monotonic()
-    assert await h.announce_release() == 2
+    assert await h.announce_release(9) == 2
     assert time.monotonic() - started < 2
-    assert all(isinstance(f.got[0], Release) for f in fine)
+    assert all(isinstance(f.got[0], GatewayRelease) for f in fine)
 
 
 async def test_only_the_gateways_own_user_or_root_may_ask(gateway, computer, monkeypatch):
@@ -119,7 +139,8 @@ async def test_anything_but_the_one_command_does_nothing(gateway, computer):
             s.sendall(line)
             return s.makefile("rb").readline()
 
-    assert await asyncio.to_thread(say, b"shutdown\n") == b""
+    for line in (b"shutdown\n", b"release\n", b"release nine\n", b"release 9 https://example.com\n"):
+        assert await asyncio.to_thread(say, line) == b""
     await computer.send(Ping())
     assert (await computer.recv()).t == "pong"
 
@@ -151,7 +172,7 @@ async def test_the_hint_is_logged_as_a_count_only(gateway, computer, caplog):
     await computer.connect()
     await ask(gateway)
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("sha.gateway"))
-    assert "release hint sent to 1 computer(s)" in logged and computer.instance not in logged
+    assert "release 9 announced to 1 computer(s)" in logged and computer.instance not in logged
 
 
 # ---- the asking side: it never hangs and never stops the update
@@ -159,8 +180,15 @@ async def test_the_hint_is_logged_as_a_count_only(gateway, computer, caplog):
 
 def test_no_gateway_is_an_error_at_once(monkeypatch, capsys):
     monkeypatch.setenv("SHA_GW_CONTROL_SOCKET", f"sha-gateway-test-nobody-{os.getpid()}")
-    assert announce.main() == 1
-    assert "no release hint sent" in capsys.readouterr().err
+    assert announce.main(["9"]) == 1
+    assert "no release announced" in capsys.readouterr().err
+
+
+def test_without_a_number_nothing_is_asked(capsys):
+    """An update script from before the number (the operator's copy, replaced by hand) fails here and goes on."""
+    for args in ([], ["nine"], ["9", "10"]):
+        assert announce.main(args) == 1
+    assert "usage" in capsys.readouterr().err
 
 
 def test_a_gateway_that_doesnt_answer_is_given_up_on():
@@ -170,7 +198,7 @@ def test_a_gateway_that_doesnt_answer_is_given_up_on():
         silent.listen()
         started = time.monotonic()
         with pytest.raises(OSError):
-            announce.announce(name, timeout=0.3)
+            announce.announce(name, 9, timeout=0.3)
         assert time.monotonic() - started < 3
 
 
@@ -235,7 +263,7 @@ def test_a_release_is_announced_after_it_builds_and_before_the_restart(tmp_path)
     r, calls = run_update(tmp_path, "release")
     assert r.returncode == 0, r.stderr
     build = index(calls, "build -q -t localhost/sha-gateway:release")
-    hint = index(calls, "exec -T gateway python -m sha_gateway.announce")
+    hint = index(calls, "exec -T gateway python -m sha_gateway.announce 9")
     restart = index(calls, "up -d --no-build gateway caddy")
     assert build < hint < restart
     assert "(release 9)" in r.stdout
@@ -245,7 +273,7 @@ def test_a_release_is_announced_after_it_builds_and_before_the_restart(tmp_path)
 def test_a_hint_that_fails_never_stops_the_update(tmp_path):
     r, calls = run_update(tmp_path, "release", exec_exit=1)
     assert r.returncode == 0, r.stderr
-    assert "no release hint sent" in r.stderr
+    assert "release 9 not announced" in r.stderr
     assert index(calls, "up -d --no-build gateway caddy") > index(calls, "sha_gateway.announce")
     assert (tmp_path / "state" / "built-release").read_text().split() == ["1" * 40, "9"]
 

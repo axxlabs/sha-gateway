@@ -61,13 +61,14 @@ async def gateway(tmp_path: Path):
 class Computer:
     def __init__(self, gateway: Gateway, name: str = "Home", features: tuple[str, ...] = COMPUTER_FEATURES) -> None:
         self.gateway = gateway
-        self.features = list(features)  # (): a computer from before the gateway's release hint
+        self.features = list(features)  # (): a computer from before `gateway_release`
         self.key = new_key()
         self.instance = public_b64(self.key)
         self.name = name
         self.certs: list[Cert] = []
         self.ws = None
         self.ready: Ready | None = None
+        self.gateway_release: str | None = None  # what the gateway said it runs, right after `ready`
         self.pin: str | None = None
 
     async def connect(self, tamper: bool = False) -> Ready:
@@ -89,6 +90,10 @@ class Computer:
         )
         self.ready = Ready.model_validate_json(await self.ws.recv())
         assert verify(hello.gateway, handshake_message(my_nonce), self.ready.sig)
+        if "gateway_release" in self.features:
+            said = TO_COMPUTER.validate_json(await asyncio.wait_for(self.ws.recv(), 3))
+            assert said.t == "gateway_release"
+            self.gateway_release = said.version
         return self.ready
 
     async def send(self, frame) -> None:
