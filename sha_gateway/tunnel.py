@@ -24,6 +24,7 @@ from .protocol import (
     FROM_COMPUTER,
     GATEWAY_FEATURES,
     MAX_FRAME_BYTES,
+    REPORTS_ON,
     CertIssued,
     CertRequest,
     DevE2E,
@@ -84,7 +85,9 @@ async def serve_tunnel(
     conn = WsConn(ws)
     gateway_public = public_b64(key)
     nonce = b64(os.urandom(32))
-    await conn.send_frame(Hello(gateway=gateway_public, nonce=nonce, features=list(GATEWAY_FEATURES)))
+    reports = reports or Reports(None)
+    features = [*GATEWAY_FEATURES, *([REPORTS_ON] if reports.on else [])]
+    await conn.send_frame(Hello(gateway=gateway_public, nonce=nonce, features=features))
     try:
         raw = await asyncio.wait_for(ws.receive_text(), timeout=AUTH_TIMEOUT)
         auth = FROM_COMPUTER.validate_json(raw)
@@ -109,7 +112,7 @@ async def serve_tunnel(
     await hub.attach_computer(conn, instance, set(routes), frozenset(auth.features))
     log.info("computer connected (%d devices, %d rejected)", len(routes), len(rejected))
     try:
-        await _frames(conn, hub, key, instance, vapid, http, reports or Reports(None), client_ip, bool(routes))
+        await _frames(conn, hub, key, instance, vapid, http, reports, client_ip, bool(routes))
     finally:
         await hub.detach_computer(conn, instance)
         if hub.computers.get(instance) is None:  # no newer tunnel took over: its pairing code goes with it

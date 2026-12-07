@@ -100,6 +100,11 @@ class Reports:
     def __init__(self, issues: Issues | None) -> None:
         self.issues = issues
 
+    @property
+    def on(self) -> bool:
+        """Whether it takes reports: all a computer is told (`reports_on`), never the repository or the token."""
+        return self.issues is not None
+
     @classmethod
     def from_settings(cls, repo: str, token_file: Path | None, http: httpx.AsyncClient) -> Reports:
         if not repo or token_file is None or not token_file.exists():

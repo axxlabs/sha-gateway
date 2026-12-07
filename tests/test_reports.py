@@ -108,3 +108,29 @@ async def test_github_issue_and_sweep():
         assert await gh.sweep() == 2
     deleted = [c[2]["variables"]["id"] for c in calls if c[1] == "/graphql"]
     assert deleted == ["closed1", "old1"]
+
+
+async def test_hello_says_reports_on_only_while_reports_are_on(gateway, computer):
+    """All a computer learns is on or off: no repository, no token (SPEC §7.7)."""
+    await computer.connect()
+    assert "reports_on" not in computer.gateway_features
+    assert "report" in computer.gateway_features  # a release-12 computer still gets `reports_off` from the gateway
+    await computer.close()
+    gateway.app.state.reports.issues = FakeIssues()
+    await computer.connect()
+    assert "reports_on" in computer.gateway_features
+    assert not [f for f in computer.gateway_features if "/" in f or "tok" in f]
+
+
+async def test_reports_are_on_only_with_both_a_repository_and_a_token(tmp_path):
+    token = tmp_path / "github-token"
+    async with httpx.AsyncClient() as http:
+        assert not Reports.from_settings("", None, http).on
+        assert not Reports.from_settings("axxlabs/sha-reports", None, http).on
+        assert not Reports.from_settings("axxlabs/sha-reports", token, http).on  # no file
+        token.write_text("  \n")
+        assert not Reports.from_settings("axxlabs/sha-reports", token, http).on  # empty
+        assert not Reports.from_settings("", token, http).on
+        token.write_text("fake-test-token\n")
+        assert not Reports.from_settings("", token, http).on
+        assert Reports.from_settings("axxlabs/sha-reports", token, http).on
