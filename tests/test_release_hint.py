@@ -209,13 +209,16 @@ def test_a_gateway_that_doesnt_answer_is_given_up_on():
 GIT = """#!/bin/bash
 case "$*" in
   fetch*) ;;
-  "tag -l"*) echo release-9 ;;
-  *verify-tag*) ;;
   rev-parse*) echo 1111111111111111111111111111111111111111 ;;
   archive*) tar -c -T /dev/null ;;
   cat-file*|merge-base*) ;;
   *) echo "git stand-in: $*" >&2; exit 1 ;;
 esac
+"""
+# deploy/pick-release.sh has its own tests (test_pick_release.py): here it picks release 9 above the running one.
+PICK = """#!/bin/bash
+[ "$2" = sha-gateway ] && [ "${3:-0}" -lt 9 ] && echo "9 1111111111111111111111111111111111111111"
+exit 0
 """
 DOCKER = """#!/bin/bash
 echo "$*" >> "$CALLS"
@@ -229,7 +232,7 @@ esac
 def run_update(tmp_path: Path, *args: str, exec_exit: int = 0) -> tuple[subprocess.CompletedProcess, list[str]]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    for name, text in (("git", GIT), ("docker", DOCKER)):
+    for name, text in (("git", GIT), ("docker", DOCKER), ("pick", PICK)):
         (bin_dir / name).write_text(text)
         (bin_dir / name).chmod(0o755)
     for d in ("src", "live", "state"):
@@ -246,6 +249,7 @@ def run_update(tmp_path: Path, *args: str, exec_exit: int = 0) -> tuple[subproce
         "SHA_GW_STATE": str(tmp_path / "state"),
         "SHA_RELEASE_SIGNERS": str(tmp_path / "signers"),
         "SHA_GW_UPDATE_LOCK": str(tmp_path / "lock"),
+        "SHA_PICK_RELEASE": str(bin_dir / "pick"),
     }
     r = subprocess.run(
         ["bash", str(ROOT / "deploy" / "update.sh"), *args], env=env, capture_output=True, text=True, timeout=60

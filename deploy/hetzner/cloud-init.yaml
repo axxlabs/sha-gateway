@@ -68,6 +68,7 @@ runcmd:
   # The operator's copies (SPEC 7.2): nothing from the repo runs outside a container, and the timer can't change
   # them. Replace them by hand when they change in the repo.
   - install -m 0755 /opt/sha-gateway/deploy/update.sh /usr/local/bin/sha-gateway-update
+  - install -m 0755 /opt/sha-gateway/deploy/pick-release.sh /usr/local/bin/sha-pick-release
   - install -d -m 0755 /opt/sha-gateway-live
   - install -m 0644 /opt/sha-gateway/deploy/compose.yaml /opt/sha-gateway/deploy/Caddyfile /opt/sha-gateway-live/
   - install -d -m 0750 -o 10001 -g sha /opt/sha-gateway-live/secrets

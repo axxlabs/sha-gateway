@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
 # Build and run the gateway for one channel on the hosted server (SPEC §7.2, §10.2):
-#   sha-gateway-update release [--force]         the newest signed release-N tag (none: nothing built) → `gateway`
+#   sha-gateway-update release                   the newest signed release-N tag above the running one → `gateway`
 #   sha-gateway-update main <commit> [--force]   that commit of main → `gateway-staging` (compose profile `staging`)
 # release runs from sha-gateway-update@release.timer every minute and does nothing when its tag hasn't moved; main
 # runs only when the developer asks (scripts/staging.sh in sha-root), never on a timer. A new commit is tested and
@@ -51,21 +51,17 @@ if [[ $channel == main ]]; then
   ref="$commit_arg"
 fi
 if [[ $channel == release ]]; then
-  # The newest release-N tag signed by a release key (SPEC §10.2), checked against the keys this server was given,
-  # never against anything from the repo. No verified tag, nothing built: never main.
+  # The newest release-N tag above the running release, signed by a release key as this repo's release N
+  # (SPEC §10.2), checked against the keys this server was given, never against anything from the repo, by the
+  # operator's copy of deploy/pick-release.sh. Nothing newer verifies: nothing built, never main.
   SIGNERS="${SHA_RELEASE_SIGNERS:-/etc/sha/release-signers}"
-  tags="$(git tag -l 'release-*' | sort -V -r)"
-  [[ -n $tags ]] || { echo "update.sh: no release tag; nothing built" >&2; exit 1; }
-  if [[ -n $tags ]]; then
-    [[ -s $SIGNERS ]] || { echo "update.sh: no release keys at $SIGNERS; nothing built" >&2; exit 1; }
-    for tag in $tags; do
-      if git -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-tag "$tag" >/dev/null 2>&1; then
-        ref="refs/tags/$tag"; number="${tag#release-}"; break
-      fi
-      echo "update.sh: refused $tag: not signed by a release key" >&2
-    done
-    [[ -n $number ]] || { echo "update.sh: no release tag verifies; nothing built" >&2; exit 1; }
-  fi
+  PICK="${SHA_PICK_RELEASE:-/usr/local/bin/sha-pick-release}"
+  [[ -s $SIGNERS ]] || { echo "update.sh: no release keys at $SIGNERS; nothing built" >&2; exit 1; }
+  [[ -x $PICK ]] || { echo "update.sh: no $PICK; nothing built" >&2; exit 1; }
+  running="$(cut -d' ' -f2 -s "$STATE/built-release" 2>/dev/null || true)"
+  read -r number commit_picked < <("$PICK" "$SIGNERS" sha-gateway "${running:-0}" || true) || true
+  [[ -n ${number:-} ]] || exit 0
+  ref="$commit_picked"
 fi
 commit="$(git rev-parse "$ref^{commit}")"
 # The commit and its release number: a tag on a commit already built from main is still built as that release
