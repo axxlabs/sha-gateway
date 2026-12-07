@@ -74,6 +74,11 @@ class PairingCodes:
         pending.cert_issued = True
         return True
 
+    def live_for(self, instance: str, now: float | None = None) -> bool:
+        """Whether this computer has a code that hasn't expired."""
+        now = time.monotonic() if now is None else now
+        return any(p.instance == instance and p.expires > now for p in self._codes.values())
+
     def drop(self, code: str) -> None:
         self._codes.pop(code, None)
 

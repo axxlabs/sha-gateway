@@ -27,6 +27,10 @@ class Settings:
     github_token_file: Path | None = None
     # The control socket's name (SPEC §7.2): an abstract Unix socket, for the operator's update script. "" is off.
     control_socket: str = ""
+    # Open connections (SPEC §7.1.12-14): in total, from one source, and the life of a tunnel with no pairing
+    max_connections: int = 10_000
+    max_connections_per_source: int = 100
+    unpaired_seconds: float = 900
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -47,4 +51,7 @@ class Settings:
             reports_repo=os.environ.get("SHA_GW_REPORTS_REPO", ""),
             github_token_file=Path(t) if (t := os.environ.get("SHA_GW_GITHUB_TOKEN_FILE")) else None,
             control_socket=os.environ.get("SHA_GW_CONTROL_SOCKET", "sha-gateway-control"),
+            max_connections=int(os.environ.get("SHA_GW_MAX_CONNECTIONS", "10000")),
+            max_connections_per_source=int(os.environ.get("SHA_GW_MAX_CONNECTIONS_PER_SOURCE", "100")),
+            unpaired_seconds=float(os.environ.get("SHA_GW_UNPAIRED_SECONDS", "900")),
         )

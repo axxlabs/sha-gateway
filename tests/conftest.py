@@ -38,29 +38,64 @@ class Gateway:
 
 
 @pytest.fixture
-async def gateway(tmp_path: Path):
-    port = free_port()
-    settings = Settings(
-        signing_key_file=tmp_path / "gateway.key",
-        vapid_key_file=tmp_path / "vapid.pem",
-        public_url=f"http://127.0.0.1:{port}",
-        control_socket=f"sha-gateway-test-{port}",
-    )
-    app = create_app(settings)
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False, ws_max_size=3_000_000)
-    )
-    task = asyncio.create_task(server.serve())
-    while not server.started:
-        await asyncio.sleep(0.02)
-    yield Gateway(app, port)
-    server.should_exit = True
-    await task
+async def make_gateway(tmp_path: Path):
+    """Gateways with chosen settings. Each believes X-Forwarded-For from 127.0.0.1, so a test can name the
+    client's address (`address=` on Computer and Device)."""
+    servers = []
+
+    async def make(**overrides) -> Gateway:
+        port = free_port()
+        settings = Settings(
+            signing_key_file=tmp_path / "gateway.key",
+            vapid_key_file=tmp_path / "vapid.pem",
+            public_url=f"http://127.0.0.1:{port}",
+            control_socket=f"sha-gateway-test-{port}",
+            **overrides,
+        )
+        app = create_app(settings)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=port,
+                log_level="warning",
+                access_log=False,
+                ws_max_size=3_000_000,
+                proxy_headers=True,
+                forwarded_allow_ips="127.0.0.1",
+            )
+        )
+        task = asyncio.create_task(server.serve())
+        servers.append((server, task))
+        while not server.started:
+            await asyncio.sleep(0.02)
+        return Gateway(app, port)
+
+    yield make
+    for server, task in servers:
+        server.should_exit = True
+        await task
+
+
+@pytest.fixture
+async def gateway(make_gateway):
+    return await make_gateway()
+
+
+def forwarded(address: str | None) -> dict[str, str]:
+    return {"X-Forwarded-For": address} if address else {}
 
 
 class Computer:
-    def __init__(self, gateway: Gateway, name: str = "Home", features: tuple[str, ...] = COMPUTER_FEATURES) -> None:
+    def __init__(
+        self,
+        gateway: Gateway,
+        name: str = "Home",
+        features: tuple[str, ...] = COMPUTER_FEATURES,
+        address: str | None = None,
+    ) -> None:
         self.gateway = gateway
+        self.address = address
         self.features = list(features)  # (): a computer from before `gateway_release`
         self.key = new_key()
         self.instance = public_b64(self.key)
@@ -72,7 +107,9 @@ class Computer:
         self.pin: str | None = None
 
     async def connect(self, tamper: bool = False) -> Ready:
-        self.ws = await websockets.connect(self.gateway.tunnel_url, max_size=3_000_000)
+        self.ws = await websockets.connect(
+            self.gateway.tunnel_url, max_size=3_000_000, additional_headers=forwarded(self.address)
+        )
         hello = Hello.model_validate_json(await self.ws.recv())
         self.pin = hello.gateway
         self.gateway_features = hello.features
@@ -110,18 +147,32 @@ class Computer:
     async def close(self) -> None:
         await self.ws.close()
 
+    async def closed_with(self, timeout: float = 3) -> int:
+        return await closed_with(self.ws, timeout)
+
+
+async def closed_with(ws, timeout: float = 3) -> int:
+    try:
+        while True:
+            await asyncio.wait_for(ws.recv(), timeout)
+    except websockets.ConnectionClosed as e:
+        return e.rcvd.code if e.rcvd else 0
+
 
 class Device:
-    def __init__(self, gateway: Gateway) -> None:
+    def __init__(self, gateway: Gateway, address: str | None = None) -> None:
         self.gateway = gateway
+        self.address = address
         self.key = new_key()
         self.dev = public_b64(self.key)
         self.ws = None
         self.hello: Hello | None = None
 
     async def open(self, origin: str | None = None) -> Hello:
-        headers = {"Origin": origin} if origin else None
-        self.ws = await websockets.connect(self.gateway.device_url, max_size=3_000_000, additional_headers=headers)
+        headers = {"Origin": origin} if origin else {}
+        self.ws = await websockets.connect(
+            self.gateway.device_url, max_size=3_000_000, additional_headers=headers | forwarded(self.address)
+        )
         self.hello = Hello.model_validate_json(await self.ws.recv())
         return self.hello
 
@@ -138,11 +189,7 @@ class Device:
         return TO_DEVICE.validate_json(await asyncio.wait_for(self.ws.recv(), timeout))
 
     async def closed_with(self, timeout: float = 3) -> int:
-        try:
-            while True:
-                await asyncio.wait_for(self.ws.recv(), timeout)
-        except websockets.ConnectionClosed as e:
-            return e.rcvd.code if e.rcvd else 0
+        return await closed_with(self.ws, timeout)
 
 
 @pytest.fixture

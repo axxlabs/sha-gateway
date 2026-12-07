@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -25,24 +26,155 @@ class Conn(Protocol):
     async def close(self, code: int = 1000) -> None: ...
 
 
-class RateLimiter:
-    """Token buckets keyed by anything (a connection, an IP, a computer), in memory."""
+class Bucket:
+    """One token bucket, held by whoever it limits (a connection holds its own: no table keyed by objects)."""
 
-    def __init__(self, rate: float, burst: float) -> None:
+    __slots__ = ("burst", "last", "rate", "tokens")
+
+    def __init__(self, rate: float, burst: float, now: float | None = None) -> None:
         self.rate, self.burst = rate, burst
-        self._buckets: dict[object, tuple[float, float]] = {}
+        self.tokens = burst
+        self.last = time.monotonic() if now is None else now
 
-    def allow(self, key: object, cost: float = 1, now: float | None = None) -> bool:
+    def allow(self, cost: float = 1, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
-        if len(self._buckets) > 50_000:
-            self._buckets = {k: v for k, v in self._buckets.items() if now - v[1] < 300}
-        tokens, last = self._buckets.get(key, (self.burst, now))
-        tokens = min(self.burst, tokens + (now - last) * self.rate)
-        if tokens < cost:
-            self._buckets[key] = (tokens, now)
+        self.tokens = min(self.burst, self.tokens + (now - self.last) * self.rate)
+        self.last = now
+        if self.tokens < cost:
             return False
-        self._buckets[key] = (tokens - cost, now)
+        self.tokens -= cost
         return True
+
+
+class RateLimiter:
+    """Token buckets keyed by a value (a source, an instance key), in memory, with a fixed maximum of keys.
+
+    A bucket that has filled up again is the same as no bucket, so it lapses then and no earlier. At the maximum,
+    the least recently used bucket goes; the table is never rebuilt.
+    """
+
+    def __init__(self, rate: float, burst: float, max_keys: int = 100_000) -> None:
+        self.rate, self.burst, self.max_keys = rate, burst, max_keys
+        self._buckets: OrderedDict[str, tuple[float, float]] = OrderedDict()  # key → (tokens, last use)
+
+    def _tokens(self, key: str, now: float) -> float:
+        entry = self._buckets.get(key)
+        if entry is None:
+            return self.burst
+        tokens, last = entry
+        return min(self.burst, tokens + (now - last) * self.rate)
+
+    def would_allow(self, key: str, cost: float = 1, now: float | None = None) -> bool:
+        """Whether `allow` would pass, without spending anything."""
+        return self._tokens(key, time.monotonic() if now is None else now) >= cost
+
+    def allow(self, key: str, cost: float = 1, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        tokens = self._tokens(key, now)
+        allowed = tokens >= cost
+        if allowed:
+            tokens -= cost
+        if tokens >= self.burst:  # full again: lapsed
+            self._buckets.pop(key, None)
+            return allowed
+        self._buckets[key] = (tokens, now)
+        self._buckets.move_to_end(key)
+        while len(self._buckets) > self.max_keys:
+            self._buckets.popitem(last=False)
+        return allowed
+
+    def __len__(self) -> int:
+        return len(self._buckets)
+
+
+@dataclass(eq=False)
+class Opened:
+    """One open WebSocket in the registry."""
+
+    source: str
+    kind: str  # "tunnel" or "device"
+    opened: float
+    conn: Conn | None = None
+    instance: str = ""  # a tunnel's computer, once it authenticated
+    paired: bool = False  # a computer with one or more routes, or a device that authenticated
+    evicted: bool = False  # closed to make room; closed again on accept if it wasn't open yet
+    released: bool = False
+
+
+class Connections:
+    """The one registry of open sockets: a maximum for each source and a maximum in total (SPEC §7.1.12-13).
+
+    At the total maximum, the oldest connection with no pairing is closed to admit the new one, so strangers can
+    fill the room only with connections that are the first to go.
+    """
+
+    def __init__(self, total: int, per_source: int, clock=time.monotonic) -> None:
+        self.total, self.per_source, self.clock = total, per_source, clock
+        self._open: dict[Opened, None] = {}  # oldest first
+        self._unpaired: dict[Opened, None] = {}  # oldest first
+        self._per_source: dict[str, int] = {}
+        self.counts = {"refused: source limit": 0, "refused: total limit": 0, "closed: unpaired": 0}
+
+    def __len__(self) -> int:
+        return len(self._open)
+
+    def from_source(self, source: str) -> int:
+        return self._per_source.get(source, 0)
+
+    async def admit(self, source: str, kind: str, conn: Conn | None = None) -> Opened | None:
+        """Before `accept()`. None: refuse it (4429)."""
+        if self._per_source.get(source, 0) >= self.per_source:
+            self.counts["refused: source limit"] += 1
+            return None
+        if len(self._open) >= self.total:
+            if not self._unpaired:
+                self.counts["refused: total limit"] += 1
+                return None
+            victim = next(iter(self._unpaired))
+            self.counts["closed: unpaired"] += 1
+            await self.evict(victim)
+        entry = Opened(source, kind, self.clock(), conn)
+        self._open[entry] = None
+        self._unpaired[entry] = None
+        self._per_source[source] = self._per_source.get(source, 0) + 1
+        return entry
+
+    def pair(self, entry: Opened) -> None:
+        entry.paired = True
+        self._unpaired.pop(entry, None)
+
+    async def evict(self, entry: Opened) -> None:
+        """Close it (4429) and free its place now; its own `release` later changes nothing."""
+        entry.evicted = True
+        self.release(entry)
+        if entry.conn is not None:
+            await _safe_close(entry.conn, 4429)
+
+    def release(self, entry: Opened) -> None:
+        """In the `finally` of each connection."""
+        if entry.released:
+            return
+        entry.released = True
+        self._open.pop(entry, None)
+        self._unpaired.pop(entry, None)
+        left = self._per_source.get(entry.source, 0) - 1
+        if left > 0:
+            self._per_source[entry.source] = left
+        else:
+            self._per_source.pop(entry.source, None)
+
+    def unpaired_since(self, cutoff: float) -> list[Opened]:
+        """Connections with no pairing, opened at or before `cutoff`, oldest first."""
+        out = []
+        for entry in self._unpaired:
+            if entry.opened > cutoff:
+                break
+            out.append(entry)
+        return out
+
+    def take_counts(self) -> dict[str, int]:
+        counts, self.counts = self.counts, dict.fromkeys(self.counts, 0)
+        return counts
 
 
 @dataclass
@@ -54,23 +186,42 @@ class Computer:
 
 
 class Hub:
-    def __init__(self) -> None:
+    def __init__(self, max_connections: int = 10_000, max_per_source: int = 100, unpaired_seconds: float = 900) -> None:
         self.computers: dict[str, Computer] = {}  # instance → computer
         self.devices: dict[str, tuple[Conn, str]] = {}  # device key → (connection, instance)
         self.pairing = PairingCodes()
-        self.device_frames = RateLimiter(rate=10, burst=40)  # per device connection
+        self.connections = Connections(max_connections, max_per_source)
+        self.unpaired_seconds = unpaired_seconds
         self.computer_frames = RateLimiter(rate=200, burst=400)  # per computer
-        self.pair_attempts = RateLimiter(rate=5 / 60, burst=5)  # per client IP
-        self.pair_attempts_global = RateLimiter(rate=100 / 60, burst=100)
         self.cert_requests = RateLimiter(rate=30 / 60, burst=30)  # per computer
         self.pushes = RateLimiter(rate=2, burst=60)  # per computer
-        self.conns_per_ip = RateLimiter(rate=1, burst=30)
         self.reports = RateLimiter(rate=5 / 3600, burst=5)  # per computer (SPEC §7.7)
         self.reports_global = RateLimiter(rate=100 / 86400, burst=100)
-        # Per client address: new computer connections, pairing codes asked for, problem reports
-        self.tunnels_per_ip = RateLimiter(rate=10 / 60, burst=10)
-        self.codes_per_ip = RateLimiter(rate=10 / 3600, burst=10)
-        self.reports_per_ip = RateLimiter(rate=5 / 3600, burst=5)
+        # Per source (SPEC §7.1.9): new connections, failed pairing guesses, pairing codes asked for, reports
+        self.conns_per_source = RateLimiter(rate=1, burst=30)
+        self.tunnels_per_source = RateLimiter(rate=10 / 60, burst=10)
+        self.pair_attempts = RateLimiter(rate=5 / 60, burst=5)  # charged only for a code that isn't live
+        self.codes_per_source = RateLimiter(rate=10 / 3600, burst=10)
+        self.reports_per_source = RateLimiter(rate=5 / 3600, burst=5)
+
+    async def close_unpaired_tunnels(self, now: float | None = None) -> int:
+        """Close each tunnel that has had no pairing for its whole unpaired life, unless it has a live pairing
+        code (SPEC §7.1.14). A new computer that hasn't paired yet simply connects again."""
+        now = self.connections.clock() if now is None else now
+        closed = 0
+        for entry in self.connections.unpaired_since(now - self.unpaired_seconds):
+            if entry.kind != "tunnel":
+                continue
+            comp = self.computers.get(entry.instance) if entry.instance else None
+            if comp is not None and comp.conn is entry.conn and comp.devices:
+                self.connections.pair(entry)
+                continue
+            if entry.instance and self.pairing.live_for(entry.instance, now):
+                continue
+            await self.connections.evict(entry)
+            closed += 1
+        self.connections.counts["closed: unpaired"] += closed
+        return closed
 
     # -- computers
 

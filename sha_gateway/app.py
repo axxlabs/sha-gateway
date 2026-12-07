@@ -33,7 +33,7 @@ def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     key = load_or_create_key(settings.signing_key_file)
     vapid = Vapid.load_or_create(settings.vapid_key_file, settings.vapid_subject)
-    hub = Hub()
+    hub = Hub(settings.max_connections, settings.max_connections_per_source, settings.unpaired_seconds)
     billing = billing or make_billing(settings.billing)
     http = httpx.AsyncClient(timeout=10, follow_redirects=False, headers={"User-Agent": "sha-gateway"})
     reports = Reports.from_settings(settings.reports_repo, settings.github_token_file, http)
@@ -43,11 +43,13 @@ def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         sweeper = asyncio.create_task(reports.sweep_forever())
+        unpaired = asyncio.create_task(_close_unpaired_forever(hub))
         server = await control.serve(hub, settings.control_socket)
         yield
         if server is not None:
             server.close()
         sweeper.cancel()
+        unpaired.cancel()
         await http.aclose()
 
     app = FastAPI(
@@ -86,3 +88,16 @@ def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
         return JSONResponse({"ok": True})  # how many are connected is not public (SPEC §7.1)
 
     return app
+
+
+async def _close_unpaired_forever(hub: Hub, every: float = 30) -> None:
+    """Close tunnels past their unpaired life, and log what the limits did: counts only (SPEC §6.7)."""
+    while True:
+        await asyncio.sleep(every)
+        try:
+            await hub.close_unpaired_tunnels()
+        except Exception:
+            log.exception("closing unpaired tunnels failed")
+        for kind, n in hub.connections.take_counts().items():
+            if n:
+                log.info("%s: %d", kind, n)

@@ -28,6 +28,8 @@ def main() -> None:
         "access_log": False,
         "log_level": "warning",
         "ws_max_size": 3_000_000,
+        # Frames are ciphertext and don't compress; the compressor would only cost memory on each connection
+        "ws_per_message_deflate": False,
         "lifespan": "on",
         # The client's own address, for the per-address limits: the proxy in front (Caddy, on a private network)
         # says it in X-Forwarded-For; anyone else's header is ignored

@@ -75,6 +75,13 @@ issues). Without them, reports are off and the app says so.
 | `SHA_GW_REPORTS_REPO` | unset | `owner/repo` of the private repository problem reports go to |
 | `SHA_GW_GITHUB_TOKEN_FILE` | unset | File holding the GitHub token for that repository |
 | `SHA_GW_SOURCE_URL` | upstream repo | Where this gateway's source is, shown to its users (AGPL §13). Point it at your own source if you run a modified gateway |
+| `SHA_GW_MAX_CONNECTIONS` | `10000` | Open connections in total |
+| `SHA_GW_MAX_CONNECTIONS_PER_SOURCE` | `100` | Open connections from one source (an IPv4 address, or an IPv6 /64) |
+| `SHA_GW_UNPAIRED_SECONDS` | `900` | Life of a tunnel with no pairing and no live code |
+| `SHA_GW_FORWARDED_ALLOW_IPS` | private networks | Proxies trusted to name the client's address in `X-Forwarded-For` |
+
+Behind a reverse proxy that doesn't pass the client's address, every client is one source and shares one limit:
+let the proxy send `X-Forwarded-For` (and list it in `SHA_GW_FORWARDED_ALLOW_IPS`), or raise the limit.
 
 ## Tests
 

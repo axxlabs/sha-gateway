@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from .certs import cert_valid, device_message, gateway_proof_message, public_b64, sign, verify
 from .config import Settings
-from .hub import Hub
+from .hub import Bucket, Hub, Opened
 from .protocol import (
     E2E,
     FROM_DEVICE,
@@ -33,6 +33,7 @@ from .protocol import (
     Pong,
     b64,
 )
+from .sources import source_of
 from .tunnel import WsConn
 
 log = logging.getLogger("sha.gateway")
@@ -46,12 +47,32 @@ def origin_allowed(origin: str | None, settings: Settings) -> bool:
 
 
 async def serve_device(ws: WebSocket, hub: Hub, key: Ed25519PrivateKey, settings: Settings, vapid_public: str) -> None:
-    client_ip = ws.client.host if ws.client else ""
-    if not origin_allowed(ws.headers.get("origin"), settings) or not hub.conns_per_ip.allow(("ip", client_ip)):
-        await ws.close(code=4403)
+    # A refusal for a limit is 4429, never 4403: 4403 tells the app its device was removed (SPEC §6.3.7, §7.1.15)
+    if not origin_allowed(ws.headers.get("origin"), settings):
+        await ws.close(code=4401)
         return
-    await ws.accept()
-    conn = WsConn(ws)
+    src = source_of(ws)
+    if not hub.conns_per_source.allow(src):
+        await ws.close(code=4429)
+        return
+    entry = await hub.connections.admit(src, "device")
+    if entry is None:
+        await ws.close(code=4429)
+        return
+    try:
+        await ws.accept()
+        conn = entry.conn = WsConn(ws)
+        if entry.evicted:  # closed to make room while it was opening
+            await conn.close(4429)
+            return
+        await _device(ws, conn, entry, hub, key, src, vapid_public)
+    finally:
+        hub.connections.release(entry)
+
+
+async def _device(
+    ws: WebSocket, conn: WsConn, entry: Opened, hub: Hub, key: Ed25519PrivateKey, src: str, vapid_public: str
+) -> None:
     gateway_public = public_b64(key)
     nonce = b64(os.urandom(32))
     await conn.send_frame(
@@ -65,9 +86,9 @@ async def serve_device(ws: WebSocket, hub: Hub, key: Ed25519PrivateKey, settings
         return
     match first:
         case DevAuth():
-            await _authenticated(conn, hub, key, gateway_public, nonce, first)
+            await _authenticated(conn, entry, hub, key, gateway_public, nonce, first)
         case PairHello():
-            await _pairing(conn, hub, key, client_ip, first)
+            await _pairing(conn, hub, key, src, first)
         case _:
             await conn.close(4401)
 
@@ -78,7 +99,7 @@ def _proof(key: Ed25519PrivateKey, device_nonce: str | None) -> str | None:
 
 
 async def _authenticated(
-    conn: WsConn, hub: Hub, key: Ed25519PrivateKey, gateway_public: str, nonce: str, auth: DevAuth
+    conn: WsConn, entry: Opened, hub: Hub, key: Ed25519PrivateKey, gateway_public: str, nonce: str, auth: DevAuth
 ) -> None:
     dev = auth.cert.device
     if not cert_valid(auth.cert, gateway_public) or not verify(dev, device_message(nonce, dev), auth.sig):
@@ -90,6 +111,8 @@ async def _authenticated(
     if online is None:  # the computer is connected and doesn't list this device: revoked
         await conn.close(4403)
         return
+    hub.connections.pair(entry)
+    frames = Bucket(rate=10, burst=40)
     await conn.send_frame(DeviceReady(online=online, sig=_proof(key, auth.nonce)))
     try:
         while True:
@@ -97,7 +120,7 @@ async def _authenticated(
                 raw = await conn.ws.receive_text()
             except (WebSocketDisconnect, RuntimeError):
                 return
-            if not hub.device_frames.allow(conn) or len(raw) > MAX_FRAME_BYTES:
+            if not frames.allow() or len(raw) > MAX_FRAME_BYTES:
                 await conn.close(4429)
                 return
             try:
@@ -123,18 +146,22 @@ async def _authenticated(
         await hub.detach_device(conn, dev)
 
 
-async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, client_ip: str, hello: PairHello) -> None:
+async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hello: PairHello) -> None:
+    # Only a guess that fails costs, and only its own source: no bucket that all sources share (SPEC §7.1.10-11)
     code = hello.code
-    if not hub.pair_attempts.allow(("pair", client_ip)) or not hub.pair_attempts_global.allow("pair"):
+    if not hub.pair_attempts.would_allow(src):
         await conn.send_frame(Notice(code="pair_rate_limited"))
         await conn.close(4429)
         return
     instance = hub.pairing.join(code, conn)
     comp = hub.computer(instance) if instance else None
     if comp is None:
+        if instance is None:
+            hub.pair_attempts.allow(src)
         await conn.send_frame(Notice(code="pair_unknown"))
         await conn.close(4404)
         return
+    frames = Bucket(rate=10, burst=40)
     if hello.nonce:
         await conn.send_frame(DeviceReady(online=True, sig=_proof(key, hello.nonce)))
     await comp.conn.send_frame(Pair(code=code, body={"t": "hello"}))
@@ -144,7 +171,7 @@ async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, client_ip: st
                 raw = await asyncio.wait_for(conn.ws.receive_text(), timeout=600)
             except (TimeoutError, WebSocketDisconnect, RuntimeError):
                 return
-            if not hub.device_frames.allow(conn) or len(raw) > 64_000:
+            if not frames.allow() or len(raw) > 64_000:
                 await conn.close(4429)
                 return
             try:

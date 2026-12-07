@@ -176,6 +176,7 @@ async def test_browsers_from_other_sites_are_refused(gateway):
 
 async def test_pushes_only_to_known_services(gateway, computer):
     await computer.connect()
+    await paired_device(gateway, computer)
     await computer.send(Push(endpoint="https://evil.example/x", body="AAAA"))
     assert (await computer.recv()) == Notice(code="push_refused")
 

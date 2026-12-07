@@ -18,7 +18,7 @@ from . import __version__
 from . import push as push_relay
 from .billing import Billing
 from .certs import cert_valid, handshake_message, issue_cert, public_b64, sign, verify
-from .hub import Hub
+from .hub import Hub, Opened
 from .protocol import (
     E2E,
     FROM_COMPUTER,
@@ -46,6 +46,7 @@ from .protocol import (
     b64,
 )
 from .reports import Reports
+from .sources import source_of
 
 log = logging.getLogger("sha.gateway")
 
@@ -77,15 +78,39 @@ async def serve_tunnel(
     http: httpx.AsyncClient,
     reports: Reports | None = None,
 ) -> None:
-    client_ip = ws.client.host if ws.client else ""
-    if not hub.tunnels_per_ip.allow(("tunnel", client_ip)):
+    src = source_of(ws)
+    if not hub.tunnels_per_source.allow(src):
         await ws.close(code=4429)
         return
-    await ws.accept()
-    conn = WsConn(ws)
+    entry = await hub.connections.admit(src, "tunnel")
+    if entry is None:
+        await ws.close(code=4429)
+        return
+    try:
+        await ws.accept()
+        conn = entry.conn = WsConn(ws)
+        if entry.evicted:  # closed to make room while it was opening
+            await conn.close(4429)
+            return
+        await _tunnel(ws, conn, entry, hub, key, billing, vapid, http, reports or Reports(None), src)
+    finally:
+        hub.connections.release(entry)
+
+
+async def _tunnel(
+    ws: WebSocket,
+    conn: WsConn,
+    entry: Opened,
+    hub: Hub,
+    key: Ed25519PrivateKey,
+    billing: Billing,
+    vapid: push_relay.Vapid,
+    http: httpx.AsyncClient,
+    reports: Reports,
+    src: str,
+) -> None:
     gateway_public = public_b64(key)
     nonce = b64(os.urandom(32))
-    reports = reports or Reports(None)
     features = [*GATEWAY_FEATURES, *([REPORTS_ON] if reports.on else [])]
     await conn.send_frame(Hello(gateway=gateway_public, nonce=nonce, features=features))
     try:
@@ -109,10 +134,13 @@ async def serve_tunnel(
     # After Ready: it may send device statuses
     if "gateway_release" in auth.features:  # on every connection: a computer that was away catches up (SPEC §3.9)
         await conn.send_frame(GatewayRelease(version=__version__))
+    entry.instance = instance
+    if routes:  # a computer people use, not a fresh key
+        hub.connections.pair(entry)
     await hub.attach_computer(conn, instance, set(routes), frozenset(auth.features))
     log.info("computer connected (%d devices, %d rejected)", len(routes), len(rejected))
     try:
-        await _frames(conn, hub, key, instance, vapid, http, reports, client_ip, bool(routes))
+        await _frames(conn, hub, key, instance, vapid, http, reports, src, entry)
     finally:
         await hub.detach_computer(conn, instance)
         if hub.computers.get(instance) is None:  # no newer tunnel took over: its pairing code goes with it
@@ -128,8 +156,8 @@ async def _frames(
     vapid: push_relay.Vapid,
     http: httpx.AsyncClient,
     reports: Reports,
-    client_ip: str = "",
-    paired: bool = False,  # it presented at least one valid certificate: a computer people use, not a fresh key
+    src: str,
+    entry: Opened,
 ) -> None:
     pending: set[asyncio.Task] = set()
     while True:
@@ -163,7 +191,7 @@ async def _frames(
                     except Exception:
                         await conn.send_frame(DeviceStatus(dev=frame.dev, online=False))
             case PairStart():
-                if not hub.codes_per_ip.allow(("code", client_ip)):
+                if not hub.codes_per_source.allow(src):
                     await conn.send_frame(Notice(code="pairing_busy", detail="try again later"))
                     continue
                 try:
@@ -190,9 +218,15 @@ async def _frames(
                     continue
                 cert = issue_cert(key, frame.device, instance, frame.tag)
                 comp.devices.add(frame.device)
+                hub.connections.pair(entry)
                 await conn.send_frame(CertIssued(id=frame.id, cert=cert))
             case Push():
-                if not hub.pushes.allow(instance) or not push_relay.endpoint_allowed(frame.endpoint):
+                # Only for a computer that has a pairing: a fresh key can't make the gateway sign pushes (§7.1.16)
+                if (
+                    not entry.paired
+                    or not hub.pushes.allow(instance)
+                    or not push_relay.endpoint_allowed(frame.endpoint)
+                ):
                     await conn.send_frame(Notice(code="push_refused"))
                     continue
                 task = asyncio.create_task(push_relay.deliver(http, vapid, frame))
@@ -204,9 +238,9 @@ async def _frames(
                 if reports.issues is None:
                     await conn.send_frame(ReportResult(id=frame.id, ok=False, code="reports_off"))
                 elif (
-                    not paired
+                    not entry.paired
                     or not hub.reports.allow(instance)
-                    or not hub.reports_per_ip.allow(("report", client_ip))
+                    or not hub.reports_per_source.allow(src)
                     or not hub.reports_global.allow("all")
                 ):
                     await conn.send_frame(ReportResult(id=frame.id, ok=False, code="rate_limited"))
