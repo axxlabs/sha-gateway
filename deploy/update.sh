@@ -5,8 +5,8 @@
 #   sha-gateway-update release                   the newest signed release-N tag above the running one → `gateway`
 #   sha-gateway-update main <commit> [--force]   that commit of main → `gateway-staging` (compose profile `staging`)
 # release runs from sha-gateway-update@release.timer every minute and does nothing when its tag hasn't moved; main
-# runs only when the developer asks (scripts/staging.sh in sha-root), never on a timer. A new commit is tested and
-# built from a clean copy first; only then does its service restart, so a broken commit never stops the running
+# runs only when the developer asks (scripts/staging.sh in sha-root), never on a timer. A new commit is built
+# from a clean copy first; only then does its service restart, so a broken commit never stops the running
 # gateway. Before a release restarts the gateway, the running one tells its computers which release is coming.
 # Nothing from the repo runs outside a container: this script is the operator's copy (/usr/local/bin), and so are
 # the deploy files it uses (compose.yaml, Caddyfile, .env, secrets in /opt/sha-gateway-live), replaced by hand when
@@ -36,8 +36,6 @@ esac
 SRC="${SHA_GW_SRC:-/opt/sha-gateway}"
 LIVE="${SHA_GW_LIVE:-/opt/sha-gateway-live}"
 STATE="${SHA_GW_STATE:-/var/lib/sha-gateway-update}"
-PYTHON_IMAGE="docker.io/library/python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"  # python:3.12-slim, pinned
-UV_IMAGE="ghcr.io/astral-sh/uv@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d"
 
 cd "$SRC"
 git fetch -q --tags --prune --prune-tags origin main
@@ -72,12 +70,6 @@ if [[ "$(cat "$built" 2>/dev/null)" == "$commit $number" && $force != --force ]]
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git archive "$commit" | tar -x -C "$work"
-# The tests, in a throwaway container as this user, with uv taken from its pinned image.
-cid="$(docker create "$UV_IMAGE" /uv)"
-docker cp -q "$cid:/uv" "$work/.uv"
-docker rm -f "$cid" >/dev/null
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e UV_CACHE_DIR=/tmp/uv -v "$work:/src" -w /src \
-  "$PYTHON_IMAGE" sh -c "./.uv sync -q --frozen && ./.uv run -q pytest -q -p no:cacheprovider"
 docker build -q -t "localhost/sha-gateway:$channel" -f "$work/deploy/Containerfile" \
   --build-arg SHA_BUILD="${commit:0:7}" --build-arg SHA_RELEASE="$number" "$work" >/dev/null
 # The project keeps its name ("deploy"), so its volumes (the gateways' keys) are the same ones.

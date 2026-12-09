@@ -83,12 +83,6 @@ issues). Without them, reports are off and the app says so.
 Behind a reverse proxy that doesn't pass the client's address, every client is one source and shares one limit:
 let the proxy send `X-Forwarded-For` (and list it in `SHA_GW_FORWARDED_ALLOW_IPS`), or raise the limit.
 
-## Tests
-
-`uv run pytest`: real sockets (a gateway on a free port, a fake computer and fake devices), certificate and
-pairing rules, push allowlist, origin checks, fuzzed frames, and a test that relaying writes no file and logs
-no identifiers.
-
 ## Security
 
 See `SECURITY.md` for how to report a vulnerability.
