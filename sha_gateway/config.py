@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 """Gateway settings, from environment variables only (SPEC §7.2)."""
 
@@ -18,7 +18,6 @@ class Settings:
     vapid_key_file: Path = Path("/run/secrets/sha-gateway-vapid.pem")
     vapid_subject: str = "https://axxlabs.ai/sha/"
     billing: str = "off"  # the only value for now (SPEC §8)
-    # Where this gateway's source is (AGPL §13; SPEC §10.1).
     source_url: str = "https://github.com/axxlabs/sha-gateway"
     # Browser origins allowed to open /v1/device (the app's own origin(s)); non-browser clients send none.
     app_origins: tuple[str, ...] = tuple(DEFAULT_ORIGINS.split(","))

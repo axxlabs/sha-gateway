@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 # Build and run the gateway for one channel on the hosted server (SPEC §7.2, §10.2):
 #   sha-gateway-update release                   the newest signed release-N tag above the running one → `gateway`

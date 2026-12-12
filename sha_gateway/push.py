@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 """Push relay (SPEC §6.6, §7.1): POST an already-encrypted Web Push payload, signed with our VAPID key.
 

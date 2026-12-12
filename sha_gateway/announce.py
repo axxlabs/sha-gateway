@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 """`python -m sha_gateway.announce <number>`: ask the gateway running in this container to tell its computers the
 release it is about to run (SPEC §3.9, §7.2). Run by the operator's update script through `docker exec`, just

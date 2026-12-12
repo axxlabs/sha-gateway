@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 """The gateway's control socket (SPEC §7.2): how the operator's update script asks the running gateway to tell its
 computers which release it is about to run, before it restarts onto it (`python -m sha_gateway.announce`, run

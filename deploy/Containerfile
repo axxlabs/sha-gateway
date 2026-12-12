@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 # sha gateway. Build from the repo root: podman build -f deploy/Containerfile -t sha-gateway .
 # Images pinned by multi-arch digest (SPEC §9.2): python:3.12-slim, uv:latest. Update deliberately.

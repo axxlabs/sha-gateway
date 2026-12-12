@@ -2,7 +2,7 @@
 name = "sha-gateway"
 version = "0.0.0"  # hot-staging: the version is the commit (SPEC §10.2)
 description = "sha gateway: relays end-to-end encrypted messages between devices and sha computers, and stores nothing"
-license = "AGPL-3.0-or-later"
+license = "PolyForm-Noncommercial-1.0.0"
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=44",

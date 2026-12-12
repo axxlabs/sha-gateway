@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 # Run a development gateway on this machine (SPEC §7.6): TCP on 127.0.0.1:8700, plus a Unix socket at
 # $XDG_RUNTIME_DIR/sha-gateway/gateway.sock that a local sha computer uses. The app runs from sha-app's own

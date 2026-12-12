@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 """The gateway app (SPEC §7). It serves no web pages or scripts: only the two WebSocket endpoints, the
 public key information and a health check (§7.1, §9.1)."""
@@ -76,7 +76,7 @@ def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
                 "version": __version__,
                 "protocol": PROTOCOL_VERSION,
                 "source": settings.source_url,
-                "licence": "AGPL-3.0-or-later",
+                "licence": "PolyForm-Noncommercial-1.0.0",
                 "tunnel": ws_base + "/v1/tunnel",
                 "device": ws_base + "/v1/device",
             },

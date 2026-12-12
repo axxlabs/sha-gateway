@@ -74,7 +74,7 @@ issues). Without them, reports are off and the app says so.
 | `SHA_GW_BILLING` | `off` | the only value for now: pricing for the hosted gateway isn't decided |
 | `SHA_GW_REPORTS_REPO` | unset | `owner/repo` of the private repository problem reports go to |
 | `SHA_GW_GITHUB_TOKEN_FILE` | unset | File holding the GitHub token for that repository |
-| `SHA_GW_SOURCE_URL` | upstream repo | Where this gateway's source is, shown to its users (AGPL §13). Point it at your own source if you run a modified gateway |
+| `SHA_GW_SOURCE_URL` | upstream repo | Where this gateway's source is, shown to its users. Point it at your own source if you run a modified gateway |
 | `SHA_GW_MAX_CONNECTIONS` | `10000` | Open connections in total |
 | `SHA_GW_MAX_CONNECTIONS_PER_SOURCE` | `100` | Open connections from one source (an IPv4 address, or an IPv6 /64) |
 | `SHA_GW_UNPAIRED_SECONDS` | `900` | Life of a tunnel with no pairing and no live code |
@@ -89,6 +89,5 @@ See `SECURITY.md` for how to report a vulnerability.
 
 ## Licence
 
-Copyright (C) 2026 Axxlabs Limited. Licensed under the GNU Affero General Public License, version 3 or (at your
-option) any later version: see `LICENSE`. If you run a modified version for other people, including over a
-network, you must offer them its source (AGPL §13; set `SHA_GW_SOURCE_URL`).
+Copyright (C) 2026 Axxlabs Limited. PolyForm Noncommercial License 1.0.0: see `LICENSE`. Free for personal use.
+Commercial use needs a licence: hello@axxlabs.ai.

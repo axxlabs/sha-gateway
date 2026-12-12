@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 # Pick the release a server builds (SPEC §10.2), in the git checkout of the current folder:
 #   pick-release.sh <allowed signers> <repo name> <number of the release that runs>
