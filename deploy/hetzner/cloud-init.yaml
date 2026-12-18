@@ -15,12 +15,6 @@ package_update: true
 package_upgrade: true
 packages: [docker.io, docker-compose-v2, git, unattended-upgrades, fail2ban]
 write_files:
-  - path: /etc/sha/release-signers
-    # The release keys, for checking release-N tags (SPEC §10.2): the operator's copy, never read from the repo.
-    permissions: "0644"
-    content: |
-      release@axxlabs.ai namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBo/vBKnhOvC/AjvjysHBYaMvyl/Zitkfdg6PLRWqoNh release@axxlabs.ai
-      release@axxlabs.ai namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpjOnUQBBiTFiMKrDR1hVwpmDTUJBRwwtYFqQjBt7YO release@axxlabs.ai
   - path: /etc/ssh/sshd_config.d/10-sha.conf
     content: |
       PermitRootLogin no
@@ -69,6 +63,9 @@ runcmd:
   # them. Replace them by hand when they change in the repo.
   - install -m 0755 /opt/sha-gateway/deploy/update.sh /usr/local/bin/sha-gateway-update
   - install -m 0755 /opt/sha-gateway/deploy/pick-release.sh /usr/local/bin/sha-pick-release
+  # The keys tags are checked against, the operator's copies too: the release keys, and the promotion key, which
+  # the update script accepts on stable-N tags only.
+  - install -D -m 0644 -t /etc/sha /opt/sha-gateway/deploy/release-signers /opt/sha-gateway/deploy/promotion-signers
   - install -d -m 0755 /opt/sha-gateway-live
   - install -m 0644 /opt/sha-gateway/deploy/compose.yaml /opt/sha-gateway/deploy/Caddyfile /opt/sha-gateway-live/
   - install -d -m 0750 -o 10001 -g sha /opt/sha-gateway-live/secrets

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Axxlabs Limited
+# Every Friday at 04:00, London time: the newest signed release becomes stable (deploy/promote-stable.sh).
+# The promotion key signs stable-N tags only: servers refuse it on a release tag, and build a stable-N only at the
+# commit of a release-N signed by a release key, which is never here. It can promote a release early, nothing else.
+# The key is a secret of the `stable-promotion` environment, which only the main branch can use. No actions are used.
+name: Promote to stable
+on:
+  schedule:
+    - cron: '0 4 * * 5'
+      timezone: Europe/London
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Sign and verify, push nothing
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency: promote-stable
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    environment: stable-promotion
+    timeout-minutes: 10
+    steps:
+      - name: Promote
+        env:
+          PROMOTION_KEY: ${{ secrets.STABLE_PROMOTION_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git clone -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" repo
+          cd repo
+          git checkout -q --detach "$GITHUB_SHA"
+          deploy/promote-stable.sh sha-gateway

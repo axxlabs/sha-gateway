@@ -4,7 +4,7 @@
 # Build and run the gateway for one channel on the hosted server (SPEC §7.2, §10.2):
 #   sha-gateway-update release                   the newest signed release-N tag above the running one → `gateway`
 #   sha-gateway-update stable                    the newest signed stable-N tag above the running one (release N,
-#                                                promoted by the maintainer) → `gateway-stable`
+#                                                promoted each week) → `gateway-stable`
 #   sha-gateway-update main <commit> [--force]   that commit of main → `gateway-staging` (compose profile `staging`)
 # release and stable run from sha-gateway-update@<channel>.timer every minute and do nothing when their tag hasn't
 # moved; main runs only when the developer asks, never on a timer. A new commit is built
@@ -54,13 +54,15 @@ fi
 if [[ $channel != main ]]; then
   # The newest release-N (stable: stable-N) tag above the running release, signed by a release key as this repo's
   # release N (SPEC §10.2), checked against the keys this server was given, never against anything from the repo, by the
-  # operator's copy of deploy/pick-release.sh. Nothing newer verifies: nothing built, never main.
+  # operator's copy of deploy/pick-release.sh. Nothing newer verifies: nothing built, never main. A stable-N tag
+  # may be signed by the promotion key instead; its release-N is still checked against the release keys alone.
   SIGNERS="${SHA_RELEASE_SIGNERS:-/etc/sha/release-signers}"
+  PROMOTION_SIGNERS="${SHA_PROMOTION_SIGNERS:-/etc/sha/promotion-signers}"
   PICK="${SHA_PICK_RELEASE:-/usr/local/bin/sha-pick-release}"
   [[ -s $SIGNERS ]] || { echo "update.sh: no release keys at $SIGNERS; nothing built" >&2; exit 1; }
   [[ -x $PICK ]] || { echo "update.sh: no $PICK; nothing built" >&2; exit 1; }
   running="$(cut -d' ' -f2 -s "$STATE/built-$channel" 2>/dev/null || true)"
-  read -r number commit_picked < <("$PICK" "$SIGNERS" sha-gateway "${running:-0}" "$channel" || true) || true
+  read -r number commit_picked < <("$PICK" "$SIGNERS" sha-gateway "${running:-0}" "$channel" "$PROMOTION_SIGNERS" || true) || true
   [[ -n ${number:-} ]] || exit 0
   ref="$commit_picked"
 fi

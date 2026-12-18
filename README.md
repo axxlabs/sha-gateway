@@ -44,7 +44,7 @@ The server keeps itself current: `sha-gateway-update release` (a timer, every mi
 newest signed `release-N` tag and restarts the gateway only once that worked; `sha-gateway-update main <commit>` builds one
 commit of `main` for a staging gateway (`SHA_STAGING_DOMAIN` in the `.env`), with keys and a network of its own
 and no secrets, only when the developer asks, never on a timer. `sha-gateway-update stable` (its own timer) runs a second
-gateway (`SHA_STABLE_DOMAIN`, keys and a network of its own) on the newest signed `stable-N` tag: release N, promoted by the maintainer about once a week. The script and the deploy files it uses are the operator's copies (`/usr/local/bin`,
+gateway (`SHA_STABLE_DOMAIN`, keys and a network of its own) on the newest signed `stable-N` tag: release N, promoted every Friday at 04:00, London time, by `.github/workflows/promote-stable.yml`. Its key (`deploy/promotion-signers`) is accepted on `stable-N` tags only, and the server builds one only at the commit of a `release-N` signed by a release key. The script and the deploy files it uses are the operator's copies (`/usr/local/bin`,
 `/opt/sha-gateway-live`), installed from this repo by hand: nothing a push changes runs outside a container.
 A computer set to update by itself matches its gateway's release: the gateway tells each computer its version
 when it connects, and just before a release restarts the gateway the script has the running one tell its
