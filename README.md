@@ -5,6 +5,8 @@ end-to-end encrypted between each device and its computer; the gateway only rout
 encrypted push notifications, and keeps nothing: no database, no message logs, no identifiers in its logs. It
 serves no web pages or scripts, so taking it over gives no way to change the app.
 
+<p><img src="docs/encrypted.png" alt="The app, connected through the gateway to a computer: end-to-end encrypted" width="240"></p>
+
 The computer side is [sha-local-llm](https://github.com/axxlabs/sha-local-llm); the app is
 [sha-app](https://github.com/axxlabs/sha-app). Website: https://axxlabs.ai/sha/
 
