@@ -6,10 +6,12 @@
 # Signs stable-N with the promotion key ($PROMOTION_KEY) at the commit of release-N, checks it as the servers will
 # (deploy/pick-release.sh) and pushes it. N is the newest signed release here; with a repo to follow, the newest
 # signed stable of that repo, so the two never promote different releases. Nothing to do when N is stable already.
-# DRY_RUN=true signs and checks, pushes nothing. Identical in sha-gateway and sha-app.
+# DRY_RUN=true signs and checks, pushes nothing, and follows the other repo's newest signed release: what its next
+# promotion will make stable. Identical in sha-gateway and sha-app.
 set -euo pipefail
 repo="${1:?usage: promote-stable.sh <repo name> [repo it follows]}"
 follows="${2:-}"
+dry="${DRY_RUN:-}"
 deploy="$(cd "$(dirname "$0")" && pwd)"
 pick() { "$deploy/pick-release.sh" "$deploy/release-signers" "$@" "$deploy/promotion-signers"; }
 die() { echo "promote-stable: $*" >&2; exit 1; }
@@ -19,7 +21,8 @@ stable="${stable:-0}"
 if [[ -n $follows ]]; then
   leader="$(mktemp -d)"
   git clone -q --bare "$(dirname "$(git remote get-url origin)")/$follows" "$leader"
-  read -r n _ < <(cd "$leader" && pick "$follows" "$stable" stable) || true
+  if [[ $dry == true ]]; then followed=release; else followed=stable; fi
+  read -r n _ < <(cd "$leader" && pick "$follows" "$stable" "$followed") || true
   rm -rf "$leader"
 else
   read -r n _ < <(pick "$repo" "$stable" release) || true
@@ -40,7 +43,7 @@ rm -f "$key"
 [[ "$(pick "$repo" "$stable" stable)" == "$n $commit" ]] || die "stable-$n doesn't pass pick-release.sh as the servers run it"
 
 push=(git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' push)
-if [[ ${DRY_RUN:-} == true ]]; then
+if [[ $dry == true ]]; then
   "${push[@]}" --dry-run origin "refs/tags/stable-$n"
   echo "Dry run: stable-$n signed and verified at ${commit:0:12}, not pushed" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   exit 0
