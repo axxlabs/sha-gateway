@@ -183,13 +183,8 @@ async def _frames(
         match frame:
             case E2E():
                 dconn = hub.device_conn(frame.dev, instance) if frame.dev in comp.devices else None
-                if dconn is None:
+                if dconn is None or not await hub.deliver(dconn, DevE2E(box=frame.box)):
                     await conn.send_frame(DeviceStatus(dev=frame.dev, online=False))
-                else:
-                    try:
-                        await dconn.send_frame(DevE2E(box=frame.box))
-                    except Exception:
-                        await conn.send_frame(DeviceStatus(dev=frame.dev, online=False))
             case PairStart():
                 if not hub.codes_per_source.allow(src):
                     await conn.send_frame(Notice(code="pairing_busy", detail="try again later"))
@@ -202,10 +197,8 @@ async def _frames(
                 await conn.send_frame(PairCode(code=code, expires_in=600))
             case Pair():
                 dconn = hub.pairing.device_for(frame.code, instance)
-                if dconn is None:
+                if dconn is None or not await hub.deliver(dconn, DevPair(body=frame.body)):
                     await conn.send_frame(Notice(code="pair_gone", detail=frame.code))
-                else:
-                    await dconn.send_frame(DevPair(body=frame.body))
             case CertRequest():
                 if not hub.cert_requests.allow(instance):
                     await conn.send_frame(Notice(code="cert_rate_limited", detail=frame.id))

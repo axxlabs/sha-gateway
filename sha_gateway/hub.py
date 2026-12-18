@@ -190,6 +190,7 @@ class Hub:
         self.computers: dict[str, Computer] = {}  # instance → computer
         self.devices: dict[str, tuple[Conn, str]] = {}  # device key → (connection, instance)
         self.pairing = PairingCodes()
+        self.cut_conns: dict[Conn, asyncio.Task] = {}
         self.connections = Connections(max_connections, max_per_source)
         self.unpaired_seconds = unpaired_seconds
         self.computer_frames = RateLimiter(rate=200, burst=400)  # per computer
@@ -203,6 +204,19 @@ class Hub:
         self.pair_attempts = RateLimiter(rate=5 / 60, burst=5)  # charged only for a code that isn't live
         self.codes_per_source = RateLimiter(rate=10 / 3600, burst=10)
         self.reports_per_source = RateLimiter(rate=5 / 3600, burst=5)
+
+    def cut(self, conn: Conn, code: int) -> None:
+        if conn not in self.cut_conns:
+            closing = self.cut_conns[conn] = asyncio.create_task(_safe_close(conn, code))
+            closing.add_done_callback(lambda _: self.cut_conns.pop(conn, None))
+
+    async def deliver(self, conn: Conn, frame) -> bool:
+        if conn in self.cut_conns:
+            return False
+        if not await _safe_send(conn, frame):
+            self.cut(conn, 4408)
+            return False
+        return True
 
     async def close_unpaired_tunnels(self, now: float | None = None) -> int:
         """Close each tunnel that has had no pairing for its whole unpaired life, unless it has a live pairing
@@ -231,17 +245,16 @@ class Hub:
         old = self.computers.get(instance)
         self.computers[instance] = Computer(conn, instance, set(devices), features)
         if old is not None:
-            with contextlib.suppress(Exception):
-                await old.conn.close(4409)
+            self.cut(old.conn, 4409)
         # Devices already connected for this instance: tell them, and drop any the computer no longer lists.
         for dev, (dconn, inst) in list(self.devices.items()):
             if inst != instance:
                 continue
             if dev in devices:
-                await _safe_send(dconn, _computer_status(True))
+                await self.deliver(dconn, _computer_status(True))
                 await _safe_send(conn, _device_status(dev, True))
             else:
-                await _safe_close(dconn, 4403)
+                self.cut(dconn, 4403)
 
     async def detach_computer(self, conn: Conn, instance: str) -> None:
         current = self.computers.get(instance)
@@ -250,7 +263,7 @@ class Hub:
         del self.computers[instance]
         for _dev, (dconn, inst) in list(self.devices.items()):
             if inst == instance:
-                await _safe_send(dconn, _computer_status(False))
+                await self.deliver(dconn, _computer_status(False))
 
     def computer(self, instance: str) -> Computer | None:
         return self.computers.get(instance)
@@ -276,7 +289,7 @@ class Hub:
         old = self.devices.get(dev)
         self.devices[dev] = (conn, instance)
         if old is not None and old[0] is not conn:
-            await _safe_close(old[0], 4409)
+            self.cut(old[0], 4409)
         if comp is not None:
             await _safe_send(comp.conn, _device_status(dev, True))
         return comp is not None
@@ -302,7 +315,7 @@ class Hub:
             comp.devices.discard(dev)
         conn = self.device_conn(dev, instance)
         if conn is not None:
-            await _safe_close(conn, 4403)
+            self.cut(conn, 4403)
 
     def counts(self) -> dict[str, int]:
         return {"computers": len(self.computers), "devices": len(self.devices)}
