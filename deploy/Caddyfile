@@ -8,3 +8,8 @@
 {$SHA_STAGING_SITES:http://staging.localhost} {
 	reverse_proxy gateway-staging:8700
 }
+
+# The stable gateway, when SHA_STABLE_DOMAIN names it; otherwise a placeholder no one reaches.
+{$SHA_STABLE_SITES:http://stable.localhost} {
+	reverse_proxy gateway-stable:8700
+}

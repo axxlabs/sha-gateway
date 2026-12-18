@@ -85,3 +85,6 @@ runcmd:
   - systemctl enable --now sha-gateway-update@release.timer
   # Staging (SPEC 7.6, 10.2): add SHA_STAGING_DOMAIN and SHA_STAGING_APP_ORIGIN to /opt/sha-gateway-live/.env;
   # it has no timer: the developer runs scripts/staging.sh (sha-root), which builds one commit.
+  # Stable: add SHA_STABLE_DOMAIN and SHA_STABLE_APP_ORIGIN to /opt/sha-gateway-live/.env, run
+  # `sudo -u sha /usr/local/bin/sha-gateway-update stable` once a signed stable-N tag exists, then
+  # `systemctl enable --now sha-gateway-update@stable.timer`.

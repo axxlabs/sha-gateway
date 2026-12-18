@@ -45,6 +45,27 @@ services:
       SHA_GW_APP_ORIGINS: ${SHA_STAGING_APP_ORIGIN:-}
     volumes: [keys-staging:/keys]
     networks: [staging]
+  # The hosted stable gateway: release N once the maintainer promotes it with a signed stable-N tag, built by
+  # `sha-gateway-update stable`. Real households use it, so it runs as `gateway` does, problem reports included,
+  # with keys and a network of its own. `--profile stable`.
+  gateway-stable:
+    image: localhost/sha-gateway:stable
+    profiles: [stable]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      SHA_GW_PUBLIC_URL: https://${SHA_STABLE_DOMAIN:-stable.localhost}
+      SHA_GW_SIGNING_KEY_FILE: /keys/gateway.key
+      SHA_GW_VAPID_KEY_FILE: /keys/vapid.pem
+      SHA_GW_APP_ORIGINS: ${SHA_STABLE_APP_ORIGIN:-}
+      SHA_GW_REPORTS_REPO: ${SHA_REPORTS_REPO:-}
+      SHA_GW_GITHUB_TOKEN_FILE: /secrets/github-token
+    volumes: [keys-stable:/keys, ./secrets:/secrets:ro]
+    networks: [stable]
   caddy:
     image: docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b  # caddy:2, pinned (SPEC §9.2)
     restart: unless-stopped
@@ -52,12 +73,15 @@ services:
     environment:
       SHA_SITES: "${SHA_SITES:-${SHA_DOMAIN}}"
       SHA_STAGING_SITES: "${SHA_STAGING_DOMAIN:-http://staging.localhost}"
+      SHA_STABLE_SITES: "${SHA_STABLE_DOMAIN:-http://stable.localhost}"
     volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy:/data]
-    networks: [default, staging]
+    networks: [default, staging, stable]
 networks:
   default: {}
   staging: {}
+  stable: {}
 volumes:
   keys: {}
   keys-staging: {}
+  keys-stable: {}
   caddy: {}
