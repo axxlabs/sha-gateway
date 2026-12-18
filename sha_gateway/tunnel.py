@@ -51,6 +51,7 @@ from .sources import source_of
 log = logging.getLogger("sha.gateway")
 
 AUTH_TIMEOUT = 10
+PAIRING_ENDS = ("ok", "error")
 
 
 class WsConn:
@@ -143,7 +144,7 @@ async def _tunnel(
         await _frames(conn, hub, key, instance, vapid, http, reports, src, entry)
     finally:
         await hub.detach_computer(conn, instance)
-        if hub.computers.get(instance) is None:  # no newer tunnel took over: its pairing code goes with it
+        if hub.computers.get(instance) is None:  # no newer tunnel took over: its pairing codes go with it
             hub.pairing.drop_instance(instance)
         log.info("computer disconnected")
 
@@ -199,6 +200,8 @@ async def _frames(
                 dconn = hub.pairing.device_for(frame.code, instance)
                 if dconn is None or not await hub.deliver(dconn, DevPair(body=frame.body)):
                     await conn.send_frame(Notice(code="pair_gone", detail=frame.code))
+                if frame.body.get("t") in PAIRING_ENDS:
+                    hub.pairing.finish(frame.code, instance)
             case CertRequest():
                 if not hub.cert_requests.allow(instance):
                     await conn.send_frame(Notice(code="cert_rate_limited", detail=frame.id))

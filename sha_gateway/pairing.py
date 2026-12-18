@@ -2,9 +2,9 @@
 # Copyright (C) 2026 Axxlabs Limited
 """Rendezvous codes for QR pairing, in memory for at most 10 minutes (SPEC §6.4).
 
-A code connects one pairing device to the computer that asked for it; the gateway only matches codes and
-forwards the (public-key and MAC) messages of the pairing handshake. It can't complete a pairing itself: the
-secret is in the QR code, which never reaches the gateway.
+A code connects one pairing device to the computer that asked for it, and each request has its own code; the
+gateway only matches codes and forwards the (public-key and MAC) messages of the pairing handshake. It can't
+complete a pairing itself: the secret is in the QR code, which never reaches the gateway.
 """
 
 from __future__ import annotations
@@ -37,8 +37,6 @@ class PairingCodes:
         self._sweep(now)
         if len(self._codes) >= MAX_PENDING:
             raise RuntimeError("too many pending pairing codes")
-        # One live code per computer: a new request replaces the old one.
-        self._codes = {c: p for c, p in self._codes.items() if p.instance != instance}
         while True:
             raw = "".join(secrets.choice(ALPHABET) for _ in range(6))
             code = f"{raw[:3]}-{raw[3:]}"
@@ -47,15 +45,21 @@ class PairingCodes:
         self._codes[code] = Pending(instance, now + LIFETIME)
         return code
 
-    def join(self, code: str, device: Any, now: float | None = None) -> str | None:
-        """A device joins with a code: returns the instance, or None (unknown, expired or already taken)."""
+    def join(self, code: str, device: Any, now: float | None = None) -> tuple[str, Any] | None:
+        """A device joins with a code: returns the instance and the device it replaces, or None (unknown, expired
+        or its certificate already signed)."""
         now = time.monotonic() if now is None else now
         self._sweep(now)
         pending = self._codes.get(code)
-        if pending is None or pending.device is not None:
+        if pending is None or pending.cert_issued:
             return None
-        pending.device = device
-        return pending.instance
+        replaced, pending.device = pending.device, device
+        return pending.instance, replaced
+
+    def leave(self, code: str, device: Any) -> None:
+        pending = self._codes.get(code)
+        if pending is not None and pending.device is device:
+            pending.device = None
 
     def device_for(self, code: str, instance: str) -> Any:
         pending = self._codes.get(code)
@@ -79,11 +83,13 @@ class PairingCodes:
         now = time.monotonic() if now is None else now
         return any(p.instance == instance and p.expires > now for p in self._codes.values())
 
-    def drop(self, code: str) -> None:
-        self._codes.pop(code, None)
+    def finish(self, code: str, instance: str) -> None:
+        pending = self._codes.get(code)
+        if pending is not None and pending.instance == instance:
+            del self._codes[code]
 
     def drop_instance(self, instance: str) -> None:
-        """A computer's tunnel closed: its code can't pair anything any more, so it frees its slot."""
+        """A computer's tunnel closed: its codes can't pair anything any more, so they free their slots."""
         self._codes = {c: p for c, p in self._codes.items() if p.instance != instance}
 
     def _sweep(self, now: float) -> None:

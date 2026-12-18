@@ -153,19 +153,25 @@ async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hel
         await conn.send_frame(Notice(code="pair_rate_limited"))
         await conn.close(4429)
         return
-    instance = hub.pairing.join(code, conn)
-    comp = hub.computer(instance) if instance else None
-    if comp is None:
-        if instance is None:
-            hub.pair_attempts.allow(src)
+    joined = hub.pairing.join(code, conn)
+    if joined is None:
+        hub.pair_attempts.allow(src)
         await conn.send_frame(Notice(code="pair_unknown"))
         await conn.close(4404)
         return
-    frames = Bucket(rate=10, burst=40)
-    if hello.nonce:
-        await conn.send_frame(DeviceReady(online=True, sig=_proof(key, hello.nonce)))
-    await comp.conn.send_frame(Pair(code=code, body={"t": "hello"}))
+    instance, replaced = joined
     try:
+        if replaced is not None:
+            hub.cut(replaced, 4409)
+        comp = hub.computer(instance)
+        if comp is None:
+            await conn.send_frame(Notice(code="pair_unknown"))
+            await conn.close(4404)
+            return
+        frames = Bucket(rate=10, burst=40)
+        if hello.nonce:
+            await conn.send_frame(DeviceReady(online=True, sig=_proof(key, hello.nonce)))
+        await comp.conn.send_frame(Pair(code=code, body={"t": "hello"}))
         while True:
             try:
                 raw = await asyncio.wait_for(conn.ws.receive_text(), timeout=600)
@@ -182,7 +188,7 @@ async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hel
             match frame:
                 case DevPair():
                     comp = hub.computer(instance)
-                    if comp is None:
+                    if comp is None or hub.pairing.device_for(code, instance) is not conn:
                         await conn.send_frame(Notice(code="pair_unknown"))
                         return
                     await comp.conn.send_frame(Pair(code=code, body=frame.body))
@@ -194,4 +200,4 @@ async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hel
                     await conn.close(4400)
                     return
     finally:
-        hub.pairing.drop(code)
+        hub.pairing.leave(code, conn)
