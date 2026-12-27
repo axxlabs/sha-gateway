@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Computers' tunnels: mutual key authentication, then routing of opaque frames (SPEC §6.2, §6.5)."""
+"""Computers' tunnels: mutual key authentication, then routing of opaque frames."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ async def _tunnel(
     rejected = [c.device for c in auth.certs if c.device not in routes]
     await conn.send_frame(Ready(sig=sign(key, handshake_message(auth.nonce)), routes=routes, rejected=rejected))
     # After Ready: it may send device statuses
-    if "gateway_release" in auth.features:  # on every connection: a computer that was away catches up (SPEC §3.9)
+    if "gateway_release" in auth.features:  # on every connection: a computer that was away catches up
         await conn.send_frame(GatewayRelease(version=__version__))
     entry.instance = instance
     if routes:  # a computer people use, not a fresh key
@@ -207,7 +207,7 @@ async def _frames(
                     await conn.send_frame(Notice(code="cert_rate_limited", detail=frame.id))
                     continue
                 # Only what there's a reason to sign: a device that joined this computer's live code (once), or
-                # a renewal of a device already routed to it (SPEC §6.4).
+                # a renewal of a device already routed to it.
                 renewal = frame.device in comp.devices
                 if not renewal and not (frame.code and hub.pairing.claim_cert(frame.code, instance)):
                     await conn.send_frame(Notice(code="cert_refused", detail=frame.id))
@@ -217,7 +217,7 @@ async def _frames(
                 hub.connections.pair(entry)
                 await conn.send_frame(CertIssued(id=frame.id, cert=cert))
             case Push():
-                # Only for a computer that has a pairing: a fresh key can't make the gateway sign pushes (§7.1.16)
+                # Only for a computer that has a pairing: a fresh key can't make the gateway sign pushes
                 if (
                     not entry.paired
                     or not hub.pushes.allow(instance)
@@ -246,7 +246,7 @@ async def _frames(
                     task.add_done_callback(pending.discard)
             case Ping():
                 await conn.send_frame(Pong())
-            case Pong() | None:  # None: a frame type this version doesn't know (SPEC §6.5)
+            case Pong() | None:  # None: a frame type this version doesn't know
                 pass
             case _:
                 await conn.close(4400)

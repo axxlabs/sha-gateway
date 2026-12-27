@@ -1,10 +1,10 @@
-# TLS in front of the gateway. No access log: URLs and client addresses would identify people (SPEC §6.5).
+# TLS in front of the gateway. No access log: URLs and client addresses would identify people.
 # SHA_SITES is one or more names, comma-separated (only names in our own DNS).
 {$SHA_SITES} {
 	reverse_proxy gateway:8700
 }
 
-# The staging gateway (SPEC §10.2), when SHA_STAGING_DOMAIN names it; otherwise a placeholder no one reaches.
+# The staging gateway, when SHA_STAGING_DOMAIN names it; otherwise a placeholder no one reaches.
 {$SHA_STAGING_SITES:http://staging.localhost} {
 	reverse_proxy gateway-staging:8700
 }

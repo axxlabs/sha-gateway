@@ -1,5 +1,5 @@
 #cloud-config
-# The hosted sha gateway on Hetzner Cloud (SPEC §7.2). Used by deploy/hetzner/create.sh; safe to read, holds
+# The hosted sha gateway on Hetzner Cloud. Used by deploy/hetzner/create.sh; safe to read, holds
 # no secrets. Ubuntu 24.04: an admin user with the operator's SSH key, no root or password login, automatic
 # security updates, Docker, and the gateway from its public repository.
 users:
@@ -59,7 +59,7 @@ runcmd:
   - systemctl enable --now docker fail2ban
   - git clone https://github.com/axxlabs/sha-gateway /opt/sha-gateway
   - chown -R sha:sha /opt/sha-gateway
-  # The operator's copies (SPEC 7.2): nothing from the repo runs outside a container, and the timer can't change
+  # The operator's copies: nothing from the repo runs outside a container, and the timer can't change
   # them. Replace them by hand when they change in the repo.
   - install -m 0755 /opt/sha-gateway/deploy/update.sh /usr/local/bin/sha-gateway-update
   - install -m 0755 /opt/sha-gateway/deploy/pick-release.sh /usr/local/bin/sha-pick-release
@@ -80,8 +80,8 @@ runcmd:
   - sudo -u sha /usr/local/bin/sha-gateway-update release --force
   - systemctl daemon-reload
   - systemctl enable --now sha-gateway-update@release.timer
-  # Staging (SPEC 7.6, 10.2): add SHA_STAGING_DOMAIN and SHA_STAGING_APP_ORIGIN to /opt/sha-gateway-live/.env;
-  # it has no timer: the developer runs scripts/staging.sh (sha-root), which builds one commit.
+  # Staging: add SHA_STAGING_DOMAIN and SHA_STAGING_APP_ORIGIN to /opt/sha-gateway-live/.env;
+  # it has no timer: the developer runs scripts/staging.sh, which builds one commit.
   # Stable: add SHA_STABLE_DOMAIN and SHA_STABLE_APP_ORIGIN to /opt/sha-gateway-live/.env, run
   # `sudo -u sha /usr/local/bin/sha-gateway-update stable` once a signed stable-N tag exists, then
   # `systemctl enable --now sha-gateway-update@stable.timer`.

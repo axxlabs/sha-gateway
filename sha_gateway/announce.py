@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
 """`python -m sha_gateway.announce <number>`: ask the gateway running in this container to tell its computers the
-release it is about to run (SPEC §3.9, §7.2). Run by the operator's update script through `docker exec`, just
+release it is about to run. Run by the operator's update script through `docker exec`, just
 before the gateway restarts onto the new release. It waits for the answer a few seconds at most, and fails
 (exit 1) rather than hang: the update goes on either way."""
 

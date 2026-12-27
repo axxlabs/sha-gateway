@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""What one client is, for every per-address limit (SPEC §7.1.8-9): an IPv4 address, or the /64 network of an
+"""What one client is, for every per-address limit: an IPv4 address, or the /64 network of an
 IPv6 address. One IPv6 client holds a whole /64, so a full IPv6 address would let it walk around any limit.
 
 This is the one place that reads a client's address."""

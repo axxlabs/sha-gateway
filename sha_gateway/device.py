@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Devices' connections: certificate + signature authentication, or joining a pairing (SPEC §6.3, §6.4)."""
+"""Devices' connections: certificate + signature authentication, or joining a pairing."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def origin_allowed(origin: str | None, settings: Settings) -> bool:
 
 
 async def serve_device(ws: WebSocket, hub: Hub, key: Ed25519PrivateKey, settings: Settings, vapid_public: str) -> None:
-    # A refusal for a limit is 4429, never 4403: 4403 tells the app its device was removed (SPEC §6.3.7, §7.1.15)
+    # A refusal for a limit is 4429, never 4403: 4403 tells the app its device was removed
     if not origin_allowed(ws.headers.get("origin"), settings):
         await ws.close(code=4401)
         return
@@ -94,7 +94,7 @@ async def _device(
 
 
 def _proof(key: Ed25519PrivateKey, device_nonce: str | None) -> str | None:
-    """The gateway proves it holds the key the device pinned (SPEC §6.3)."""
+    """The gateway proves it holds the key the device pinned."""
     return sign(key, gateway_proof_message(device_nonce)) if device_nonce else None
 
 
@@ -137,7 +137,7 @@ async def _authenticated(
                         await comp.conn.send_frame(E2E(dev=dev, box=frame.box))
                 case Ping():
                     await conn.send_frame(Pong())
-                case Pong() | None:  # None: a frame type this version doesn't know (SPEC §6.5)
+                case Pong() | None:  # None: a frame type this version doesn't know
                     pass
                 case _:
                     await conn.close(4400)
@@ -147,7 +147,7 @@ async def _authenticated(
 
 
 async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hello: PairHello) -> None:
-    # Only a guess that fails costs, and only its own source: no bucket that all sources share (SPEC §7.1.10-11)
+    # Only a guess that fails costs, and only its own source: no bucket that all sources share
     code = hello.code
     if not hub.pair_attempts.would_allow(src):
         await conn.send_frame(Notice(code="pair_rate_limited"))

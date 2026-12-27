@@ -1,9 +1,9 @@
-# Self-hosted sha gateway: the gateway plus Caddy for TLS (SPEC §7.2).
+# Self-hosted sha gateway: the gateway plus Caddy for TLS.
 # 1. Point an A/AAAA record for your domain at this server.
 # 2. Put SHA_DOMAIN=gateway.example.com and SHA_APP_ORIGIN=https://app.example.com in deploy/.env
 #    (serve sha-app's dist/ from that origin, on a static host of your choice, not from the gateway).
 #    Optional: SHA_SITES to serve more names (comma-separated; defaults to SHA_DOMAIN), and for problem
-#    reports (SPEC §7.7) SHA_REPORTS_REPO=owner/repo plus a GitHub token in secrets/github-token
+#    reports SHA_REPORTS_REPO=owner/repo plus a GitHub token in secrets/github-token
 #    (readable by uid 10001; issues read/write on that private repository, and its account an admin of it).
 # 3. SHA_BUILD=$(git rev-parse --short HEAD) docker compose up -d --build   (or podman-compose)
 # The gateway's signing key is created on first start in the "keys" volume. Back it up: computers pin it.
@@ -25,7 +25,7 @@ services:
       SHA_GW_REPORTS_REPO: ${SHA_REPORTS_REPO:-}
       SHA_GW_GITHUB_TOKEN_FILE: /secrets/github-token
     volumes: [keys:/keys, ./secrets:/secrets:ro]
-  # The hosted staging gateway (SPEC §7.2, §10.2): main, built by `sha-gateway-update main`, with keys of its own so
+  # The hosted staging gateway: main, built by `sha-gateway-update main`, with keys of its own so
   # its certificates never work on the release gateway, limits so it can't starve it, no secrets (problem reports
   # are off on staging), and a network of its own: only Caddy also reaches it. `--profile staging`.
   gateway-staging:
@@ -67,7 +67,7 @@ services:
     volumes: [keys-stable:/keys, ./secrets:/secrets:ro]
     networks: [stable]
   caddy:
-    image: docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b  # caddy:2, pinned (SPEC §9.2)
+    image: docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b  # caddy:2, pinned
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:

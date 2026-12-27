@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Whether a computer may connect (SPEC §8): the place a check would go if the hosted gateway ever has one.
+"""Whether a computer may connect: the place a check would go if the hosted gateway ever has one.
 
 Pricing isn't decided, so the only mode is "off": every computer may connect. Whatever comes keeps the gateway
 free of customer records.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-# Create the hosted gateway's server on Hetzner Cloud (SPEC §7.2). Needs `hcloud` with the project selected.
+# Create the hosted gateway's server on Hetzner Cloud. Needs `hcloud` with the project selected.
 #   deploy/hetzner/create.sh <ssh-key-name> [server-name] [type] [location]
 # Then point DNS for $DOMAIN at the printed address; Caddy gets the certificate by itself once it resolves.
 set -euo pipefail

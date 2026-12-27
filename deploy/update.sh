@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-# Build and run the gateway for one channel on the hosted server (SPEC §7.2, §10.2):
+# Build and run the gateway for one channel on the hosted server:
 #   sha-gateway-update release                   the newest signed release-N tag above the running one → `gateway`
 #   sha-gateway-update stable                    the newest signed stable-N tag above the running one (release N,
 #                                                promoted each week) → `gateway-stable`
@@ -45,7 +45,7 @@ git fetch -q --tags --prune --prune-tags origin main
 number=""
 ref="origin/main"
 if [[ $channel == main ]]; then
-  # Staging builds only the commit the developer names (scripts/staging.sh, SPEC §7.6), and only one already on main.
+  # Staging builds only the commit the developer names (scripts/staging.sh), and only one already on main.
   [[ $commit_arg =~ ^[0-9a-f]{7,40}$ ]] || { echo "update.sh: main needs the commit to build" >&2; exit 2; }
   git cat-file -e "$commit_arg^{commit}" 2>/dev/null || { echo "update.sh: no commit $commit_arg here" >&2; exit 1; }
   git merge-base --is-ancestor "$commit_arg" origin/main || { echo "update.sh: $commit_arg isn't on main" >&2; exit 1; }
@@ -53,7 +53,7 @@ if [[ $channel == main ]]; then
 fi
 if [[ $channel != main ]]; then
   # The newest release-N (stable: stable-N) tag above the running release, signed by a release key as this repo's
-  # release N (SPEC §10.2), checked against the keys this server was given, never against anything from the repo, by the
+  # release N, checked against the keys this server was given, never against anything from the repo, by the
   # operator's copy of deploy/pick-release.sh. Nothing newer verifies: nothing built, never main. A stable-N tag
   # may be signed by the promotion key instead; its release-N is still checked against the release keys alone.
   SIGNERS="${SHA_RELEASE_SIGNERS:-/etc/sha/release-signers}"
@@ -81,7 +81,7 @@ docker build -q -t "localhost/sha-gateway:$channel" -f "$work/deploy/Containerfi
 compose=(docker compose -p deploy --project-directory "$LIVE" -f "$LIVE/compose.yaml" --profile staging --profile stable)
 if [[ $channel != main ]]; then
   # A new release, built and about to run: first the running gateway tells its connected computers its number,
-  # so those that match their gateway start on it now (SPEC §3.9). Asked inside its container, over its control
+  # so those that match their gateway start on it now. Asked inside its container, over its control
   # socket; a few seconds at most. No answer (a gateway from before this, one that isn't running, a stuck one)
   # changes nothing here: the update goes on, and computers learn the release when they connect again.
   timeout 20 "${compose[@]}" exec -T "$service" python -m sha_gateway.announce "$number" \

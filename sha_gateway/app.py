@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""The gateway app (SPEC §7). It serves no web pages or scripts: only the two WebSocket endpoints, the
-public key information and a health check (§7.1, §9.1)."""
+"""The gateway app. It serves no web pages or scripts: only the two WebSocket endpoints, the
+public key information and a health check."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ log = logging.getLogger("sha.gateway")
 
 
 def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
-    # httpx logs every request URL at INFO, and Web Push endpoint URLs identify devices (SPEC §6.7).
+    # httpx logs every request URL at INFO, and Web Push endpoint URLs identify devices.
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     key = load_or_create_key(settings.signing_key_file)
@@ -85,13 +85,13 @@ def create_app(settings: Settings, billing: Billing | None = None) -> FastAPI:
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:
-        return JSONResponse({"ok": True})  # how many are connected is not public (SPEC §7.1)
+        return JSONResponse({"ok": True})  # how many are connected is not public
 
     return app
 
 
 async def _close_unpaired_forever(hub: Hub, every: float = 30) -> None:
-    """Close tunnels past their unpaired life, and log what the limits did: counts only (SPEC §6.7)."""
+    """Close tunnels past their unpaired life, and log what the limits did: counts only."""
     while True:
         await asyncio.sleep(every)
         try:

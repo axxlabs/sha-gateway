@@ -20,7 +20,7 @@ PRIVATE_NETWORKS = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::
 
 
 def main() -> None:
-    # Logs carry counts and error kinds only (SPEC §6.5); access logs are off because URLs and clients
+    # Logs carry counts and error kinds only; access logs are off because URLs and clients
     # would identify people.
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     app = create_app(Settings.from_env())

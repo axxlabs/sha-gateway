@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Axxlabs Limited
 """The gateway's whole state: who is connected, and which device routes to which computer. Memory only.
 
-Nothing here is ever written to disk or logged with identifiers (SPEC §6.7). Routes come from the binding
-certificates computers present when they connect; certificates only route, they never grant trust (§6.4).
+Nothing here is ever written to disk or logged with identifiers. Routes come from the binding
+certificates computers present when they connect; certificates only route, they never grant trust.
 """
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ class Opened:
 
 
 class Connections:
-    """The one registry of open sockets: a maximum for each source and a maximum in total (SPEC §7.1.12-13).
+    """The one registry of open sockets: a maximum for each source and a maximum in total.
 
     At the total maximum, the oldest connection with no pairing is closed to admit the new one, so strangers can
     fill the room only with connections that are the first to go.
@@ -182,7 +182,7 @@ class Computer:
     conn: Conn
     instance: str
     devices: set[str] = field(default_factory=set)  # device keys whose certificates it presented or was issued
-    features: frozenset[str] = frozenset()  # what it said it supports (SPEC §6.5)
+    features: frozenset[str] = frozenset()  # what it said it supports
 
 
 class Hub:
@@ -196,9 +196,9 @@ class Hub:
         self.computer_frames = RateLimiter(rate=200, burst=400)  # per computer
         self.cert_requests = RateLimiter(rate=30 / 60, burst=30)  # per computer
         self.pushes = RateLimiter(rate=2, burst=60)  # per computer
-        self.reports = RateLimiter(rate=5 / 3600, burst=5)  # per computer (SPEC §7.7)
+        self.reports = RateLimiter(rate=5 / 3600, burst=5)  # per computer
         self.reports_global = RateLimiter(rate=100 / 86400, burst=100)
-        # Per source (SPEC §7.1.9): new connections, failed pairing guesses, pairing codes asked for, reports
+        # Per source: new connections, failed pairing guesses, pairing codes asked for, reports
         self.conns_per_source = RateLimiter(rate=1, burst=30)
         self.tunnels_per_source = RateLimiter(rate=10 / 60, burst=10)
         self.pair_attempts = RateLimiter(rate=5 / 60, burst=5)  # charged only for a code that isn't live
@@ -220,7 +220,7 @@ class Hub:
 
     async def close_unpaired_tunnels(self, now: float | None = None) -> int:
         """Close each tunnel that has had no pairing for its whole unpaired life, unless it has a live pairing
-        code (SPEC §7.1.14). A new computer that hasn't paired yet simply connects again."""
+        code. A new computer that hasn't paired yet simply connects again."""
         now = self.connections.clock() if now is None else now
         closed = 0
         for entry in self.connections.unpaired_since(now - self.unpaired_seconds):
@@ -269,8 +269,8 @@ class Hub:
         return self.computers.get(instance)
 
     async def announce_release(self, number: int) -> int:
-        """Tell every connected computer that understands it which release this gateway is about to run (SPEC
-        §3.9, §7.2): all at once, each send given a few seconds, so one stuck connection holds nobody up. Returns
+        """Tell every connected computer that understands it which release this gateway is about to run:
+        all at once, each send given a few seconds, so one stuck connection holds nobody up. Returns
         how many were told."""
         from .protocol import GatewayRelease
 

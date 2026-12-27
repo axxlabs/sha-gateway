@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Gateway settings, from environment variables only (SPEC §7.2)."""
+"""Gateway settings, from environment variables only."""
 
 from __future__ import annotations
 
@@ -17,16 +17,16 @@ class Settings:
     public_url: str
     vapid_key_file: Path = Path("/run/secrets/sha-gateway-vapid.pem")
     vapid_subject: str = "https://axxlabs.ai/sha/"
-    billing: str = "off"  # the only value for now (SPEC §8)
+    billing: str = "off"  # the only value for now
     source_url: str = "https://github.com/axxlabs/sha-gateway"
     # Browser origins allowed to open /v1/device (the app's own origin(s)); non-browser clients send none.
     app_origins: tuple[str, ...] = tuple(DEFAULT_ORIGINS.split(","))
-    # Problem reports (SPEC §7.7): a private GitHub repository and a token file; without both, reports are off.
+    # Problem reports: a private GitHub repository and a token file; without both, reports are off.
     reports_repo: str = ""
     github_token_file: Path | None = None
-    # The control socket's name (SPEC §7.2): an abstract Unix socket, for the operator's update script. "" is off.
+    # The control socket's name: an abstract Unix socket, for the operator's update script. "" is off.
     control_socket: str = ""
-    # Open connections (SPEC §7.1.12-14): in total, from one source, and the life of a tunnel with no pairing
+    # Open connections: in total, from one source, and the life of a tunnel with no pairing
     max_connections: int = 10_000
     max_connections_per_source: int = 100
     unpaired_seconds: float = 900

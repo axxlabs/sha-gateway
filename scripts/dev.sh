@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-# Run a development gateway on this machine (SPEC §7.6): TCP on 127.0.0.1:8700, plus a Unix socket at
+# Run a development gateway on this machine: TCP on 127.0.0.1:8700, plus a Unix socket at
 # $XDG_RUNTIME_DIR/sha-gateway/gateway.sock that a local sha computer uses. The app runs from sha-app's own
 # dev server (npm run dev, http://127.0.0.1:5173). SHA_GW_HOST=0.0.0.0 listens on the LAN too.
 set -euo pipefail

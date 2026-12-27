@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Push relay (SPEC §6.6, §7.1): POST an already-encrypted Web Push payload, signed with our VAPID key.
+"""Push relay: POST an already-encrypted Web Push payload, signed with our VAPID key.
 
 The computer encrypts the payload to the device (RFC 8291) and authenticates its content with the push key
 (SHA-PQ), so the gateway can't read or forge what the notification says. The gateway only adds VAPID

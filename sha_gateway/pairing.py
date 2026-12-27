@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Rendezvous codes for QR pairing, in memory for at most 10 minutes (SPEC §6.4).
+"""Rendezvous codes for QR pairing, in memory for at most 10 minutes.
 
 A code connects one pairing device to the computer that asked for it, and each request has its own code; the
 gateway only matches codes and forwards the (public-key and MAC) messages of the pairing handshake. It can't
@@ -68,7 +68,7 @@ class PairingCodes:
         return pending.device
 
     def claim_cert(self, code: str, instance: str, now: float | None = None) -> bool:
-        """One certificate per pairing: only for this computer's live code, after a device joined (SPEC §6.4)."""
+        """One certificate per pairing: only for this computer's live code, after a device joined."""
         now = time.monotonic() if now is None else now
         pending = self._codes.get(code)
         if pending is None or pending.instance != instance or pending.expires <= now:

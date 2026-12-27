@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Axxlabs Limited
-"""Problem reports (SPEC §7.7): passed on to a private GitHub repository as issues, never kept here.
+"""Problem reports: passed on to a private GitHub repository as issues, never kept here.
 
 The computer builds the text and the person sees exactly that before sending. The gateway only frames it so
 nothing in it is read as Markdown or mentions anyone, opens the issue, and once an hour deletes closed report
@@ -95,7 +95,7 @@ class GitHubIssues:
 
 
 class Reports:
-    """The relay. `issues` is None when this gateway has no reports repository (SPEC §7.2)."""
+    """The relay. `issues` is None when this gateway has no reports repository."""
 
     def __init__(self, issues: Issues | None) -> None:
         self.issues = issues
