@@ -35,7 +35,7 @@ class Settings:
     def from_env(cls) -> Settings:
         billing = os.environ.get("SHA_GW_BILLING", "off")
         if billing != "off":
-            raise SystemExit("SHA_GW_BILLING has one value for now: off (SPEC §8)")
+            raise SystemExit("SHA_GW_BILLING has one value for now: off")
         origins = tuple(
             o.strip() for o in os.environ.get("SHA_GW_APP_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()
         )

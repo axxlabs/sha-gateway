@@ -37,7 +37,7 @@ write_files:
   - path: /etc/systemd/system/sha-gateway-update@.service
     content: |
       [Unit]
-      Description=Build and run the sha gateway's %i channel (SPEC 7.2, 10.2)
+      Description=Build and run the sha gateway's %i channel
       After=docker.service network-online.target
       Requires=docker.service
       [Service]

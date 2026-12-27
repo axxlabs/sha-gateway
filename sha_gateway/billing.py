@@ -25,4 +25,4 @@ class BillingOff:
 def make_billing(mode: str) -> Billing:
     if mode == "off":
         return BillingOff()
-    raise SystemExit("SHA_GW_BILLING has one value for now: off (SPEC §8)")
+    raise SystemExit("SHA_GW_BILLING has one value for now: off")
