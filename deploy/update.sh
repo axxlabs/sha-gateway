@@ -26,7 +26,11 @@ for a in "$@"; do
 done
 # One run at a time on this server, whichever channel: two at once recreate the same containers (seen 2026-12-01:
 # a run by hand during the timer's failed with a name conflict). A run that finds the lock taken leaves it.
-exec 9>"${SHA_GW_UPDATE_LOCK:-/tmp/sha-gateway-update.lock}"
+STATE="${SHA_GW_STATE:-/var/lib/sha-gateway-update}"
+lock="${SHA_GW_UPDATE_LOCK:-$STATE/update.lock}"
+(umask 077 && : >> "$lock")
+[[ $EUID -ne 0 ]] || chown --reference="$STATE" "$lock"
+exec 9>>"$lock"
 # The timer's runs (release, stable) leave a busy lock; one asked for by hand (main, scripts/staging.sh) waits its turn
 # (seen 2026-12-03: a staging deploy during a timer run did nothing and said nothing).
 if [[ $channel == main ]]; then flock 9; else flock -n 9 || exit 0; fi
@@ -38,7 +42,6 @@ case "$channel" in
 esac
 SRC="${SHA_GW_SRC:-/opt/sha-gateway}"
 LIVE="${SHA_GW_LIVE:-/opt/sha-gateway-live}"
-STATE="${SHA_GW_STATE:-/var/lib/sha-gateway-update}"
 
 cd "$SRC"
 git fetch -q --tags --prune --prune-tags origin main
