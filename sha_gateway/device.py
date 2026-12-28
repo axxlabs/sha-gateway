@@ -130,10 +130,12 @@ async def _authenticated(
             match frame:
                 case DevE2E():
                     comp = hub.computer(instance)
-                    if comp is None or dev not in comp.devices:
+                    if (
+                        comp is None
+                        or dev not in comp.devices
+                        or not await hub.deliver(comp.conn, E2E(dev=dev, box=frame.box))
+                    ):
                         await conn.send_frame(ComputerStatus(online=False))
-                    else:
-                        await comp.conn.send_frame(E2E(dev=dev, box=frame.box))
                 case Ping():
                     await conn.send_frame(Pong())
                 case Pong() | None:  # None: a frame type this version doesn't know
@@ -170,7 +172,9 @@ async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hel
         frames = Bucket(rate=10, burst=40)
         if hello.nonce:
             await conn.send_frame(DeviceReady(online=True, sig=_proof(key, hello.nonce)))
-        await comp.conn.send_frame(Pair(code=code, body={"t": "hello"}))
+        if not await hub.deliver(comp.conn, Pair(code=code, body={"t": "hello"})):
+            await conn.send_frame(Notice(code="pair_unknown"))
+            return
         while True:
             try:
                 raw = await asyncio.wait_for(conn.ws.receive_text(), timeout=600)
@@ -187,10 +191,13 @@ async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hel
             match frame:
                 case DevPair():
                     comp = hub.computer(instance)
-                    if comp is None or hub.pairing.device_for(code, instance) is not conn:
+                    if (
+                        comp is None
+                        or hub.pairing.device_for(code, instance) is not conn
+                        or not await hub.deliver(comp.conn, Pair(code=code, body=frame.body))
+                    ):
                         await conn.send_frame(Notice(code="pair_unknown"))
                         return
-                    await comp.conn.send_frame(Pair(code=code, body=frame.body))
                 case Ping():
                     await conn.send_frame(Pong())
                 case None:
