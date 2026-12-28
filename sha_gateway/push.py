@@ -34,6 +34,7 @@ PUSH_SUFFIXES = (".push.apple.com", ".notify.windows.com", ".push.services.mozil
 def endpoint_allowed(endpoint: str) -> bool:
     try:
         parts = urlsplit(endpoint)
+        port = parts.port
     except ValueError:
         return False
     host = (parts.hostname or "").lower()
@@ -41,7 +42,7 @@ def endpoint_allowed(endpoint: str) -> bool:
         parts.scheme == "https"
         and not parts.username
         and not parts.password
-        and parts.port in (None, 443)
+        and port in (None, 443)
         and (host in PUSH_HOSTS or host.endswith(PUSH_SUFFIXES))
     )
 
