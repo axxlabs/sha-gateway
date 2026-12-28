@@ -5,12 +5,12 @@
 FROM docker.io/library/python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS build
 COPY --from=ghcr.io/astral-sh/uv@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /usr/local/bin/uv
 WORKDIR /src
-COPY pyproject.toml uv.lock README.md LICENSE ./
-COPY sha_gateway ./sha_gateway
-RUN uv build --wheel -o /dist && uv pip install --system --no-cache /dist/*.whl
+COPY pyproject.toml uv.lock ./
+RUN UV_PROJECT_ENVIRONMENT=/usr/local uv sync --locked --no-dev --no-install-project --no-build --no-cache
 
 FROM docker.io/library/python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 COPY --from=build /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY sha_gateway /usr/local/lib/python3.12/site-packages/sha_gateway
 RUN useradd --system --uid 10001 sha && mkdir -p /keys && chown sha /keys
 USER sha
 ENV SHA_GW_HOST=0.0.0.0 SHA_GW_PORT=8700 PYTHONUNBUFFERED=1
