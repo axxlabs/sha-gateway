@@ -50,7 +50,8 @@ class RateLimiter:
     """Token buckets keyed by a value (a source, an instance key), in memory, with a fixed maximum of keys.
 
     A bucket that has filled up again is the same as no bucket, so it lapses then and no earlier. At the maximum,
-    the least recently used bucket goes; the table is never rebuilt.
+    the least recently used bucket goes; the table is never rebuilt. While even that bucket hasn't filled up
+    again, a key it doesn't hold starts empty, so a key pushed out never comes back to a full bucket.
     """
 
     def __init__(self, rate: float, burst: float, max_keys: int = 100_000) -> None:
@@ -60,9 +61,15 @@ class RateLimiter:
     def _tokens(self, key: str, now: float) -> float:
         entry = self._buckets.get(key)
         if entry is None:
-            return self.burst
+            return 0.0 if self._saturated(now) else self.burst
         tokens, last = entry
         return min(self.burst, tokens + (now - last) * self.rate)
+
+    def _saturated(self, now: float) -> bool:
+        if len(self._buckets) < self.max_keys:
+            return False
+        tokens, last = next(iter(self._buckets.values()))
+        return tokens + (now - last) * self.rate < self.burst
 
     def would_allow(self, key: str, cost: float = 1, now: float | None = None) -> bool:
         """Whether `allow` would pass, without spending anything."""
