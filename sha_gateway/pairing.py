@@ -16,7 +16,7 @@ from typing import Any
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no I, O, 0, 1
 LIFETIME = 600
-MAX_PENDING = 10_000
+MAX_PER_COMPUTER = 5
 
 
 @dataclass
@@ -35,8 +35,8 @@ class PairingCodes:
     def create(self, instance: str, now: float | None = None) -> str:
         now = time.monotonic() if now is None else now
         self._sweep(now)
-        if len(self._codes) >= MAX_PENDING:
-            raise RuntimeError("too many pending pairing codes")
+        if sum(p.instance == instance for p in self._codes.values()) >= MAX_PER_COMPUTER:
+            raise RuntimeError("too many pending pairing codes for this computer")
         while True:
             raw = "".join(secrets.choice(ALPHABET) for _ in range(6))
             code = f"{raw[:3]}-{raw[3:]}"

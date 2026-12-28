@@ -95,8 +95,8 @@ class Opened:
     kind: str  # "tunnel" or "device"
     opened: float
     conn: Conn | None = None
-    instance: str = ""  # a tunnel's computer, once it authenticated
-    paired: bool = False  # a computer with one or more routes, or a device that authenticated
+    instance: str = ""  # its computer, once it authenticated
+    paired: bool = False  # a computer with one or more routes, or a device its connected computer lists
     evicted: bool = False  # closed to make room; closed again on accept if it wasn't open yet
     released: bool = False
 
@@ -143,6 +143,14 @@ class Connections:
         entry.paired = True
         self._unpaired.pop(entry, None)
 
+    def unpair(self, entry: Opened) -> None:
+        if not entry.paired:
+            return
+        entry.paired = False
+        if not entry.released:
+            entry.opened = self.clock()
+            self._unpaired[entry] = None
+
     async def evict(self, entry: Opened) -> None:
         """Close it (4429) and free its place now; its own `release` later changes nothing."""
         entry.evicted = True
@@ -183,12 +191,20 @@ class Computer:
     instance: str
     devices: set[str] = field(default_factory=set)  # device keys whose certificates it presented or was issued
     features: frozenset[str] = frozenset()  # what it said it supports
+    paired_devices: int = 0
 
 
 class Hub:
-    def __init__(self, max_connections: int = 10_000, max_per_source: int = 100, unpaired_seconds: float = 900) -> None:
+    def __init__(
+        self,
+        max_connections: int = 10_000,
+        max_per_source: int = 100,
+        unpaired_seconds: float = 900,
+        paired_devices_per_computer: int = 64,
+    ) -> None:
         self.computers: dict[str, Computer] = {}  # instance → computer
-        self.devices: dict[str, tuple[Conn, str]] = {}  # device key → (connection, instance)
+        self.devices: dict[str, Opened] = {}  # device key → its connection, with its instance
+        self.paired_devices_per_computer = paired_devices_per_computer
         self.pairing = PairingCodes()
         self.cut_conns: dict[Conn, asyncio.Task] = {}
         self.connections = Connections(max_connections, max_per_source)
@@ -243,27 +259,30 @@ class Hub:
         self, conn: Conn, instance: str, devices: set[str], features: frozenset[str] = frozenset()
     ) -> None:
         old = self.computers.get(instance)
-        self.computers[instance] = Computer(conn, instance, set(devices), features)
+        comp = self.computers[instance] = Computer(conn, instance, set(devices), features)
         if old is not None:
             self.cut(old.conn, 4409)
         # Devices already connected for this instance: tell them, and drop any the computer no longer lists.
-        for dev, (dconn, inst) in list(self.devices.items()):
-            if inst != instance:
+        for dev, dentry in list(self.devices.items()):
+            if dentry.instance != instance:
                 continue
+            self.connections.unpair(dentry)
             if dev in devices:
-                await self.deliver(dconn, _computer_status(True))
+                self._pair_device(comp, dentry)
+                await self.deliver(dentry.conn, _computer_status(True))
                 await _safe_send(conn, _device_status(dev, True))
             else:
-                self.cut(dconn, 4403)
+                self.cut(dentry.conn, 4403)
 
     async def detach_computer(self, conn: Conn, instance: str) -> None:
         current = self.computers.get(instance)
         if current is None or current.conn is not conn:
             return
         del self.computers[instance]
-        for _dev, (dconn, inst) in list(self.devices.items()):
-            if inst == instance:
-                await self.deliver(dconn, _computer_status(False))
+        for dentry in list(self.devices.values()):
+            if dentry.instance == instance:
+                self.connections.unpair(dentry)
+                await self.deliver(dentry.conn, _computer_status(False))
 
     def computer(self, instance: str) -> Computer | None:
         return self.computers.get(instance)
@@ -281,33 +300,48 @@ class Hub:
 
     # -- devices
 
-    async def attach_device(self, conn: Conn, dev: str, instance: str) -> bool | None:
-        """Returns whether the computer is online; None if the computer is online and doesn't list the device."""
+    def _pair_device(self, comp: Computer, entry: Opened) -> None:
+        if not entry.paired and comp.paired_devices < self.paired_devices_per_computer:
+            self.connections.pair(entry)
+            comp.paired_devices += 1
+
+    def _unpair_device(self, entry: Opened) -> None:
+        comp = self.computers.get(entry.instance)
+        if entry.paired and comp is not None:
+            comp.paired_devices -= 1
+        self.connections.unpair(entry)
+
+    async def attach_device(self, entry: Opened, dev: str, instance: str) -> bool | None:
+        """Returns whether the computer is online; None if the computer is online and doesn't list the device.
+        The connection counts as paired only while its computer is online and lists it."""
         comp = self.computers.get(instance)
         if comp is not None and dev not in comp.devices:
             return None
+        entry.instance = instance
         old = self.devices.get(dev)
-        self.devices[dev] = (conn, instance)
-        if old is not None and old[0] is not conn:
-            self.cut(old[0], 4409)
+        self.devices[dev] = entry
+        if old is not None and old is not entry:
+            self._unpair_device(old)
+            self.cut(old.conn, 4409)
         if comp is not None:
+            self._pair_device(comp, entry)
             await _safe_send(comp.conn, _device_status(dev, True))
         return comp is not None
 
-    async def detach_device(self, conn: Conn, dev: str) -> None:
-        current = self.devices.get(dev)
-        if current is None or current[0] is not conn:
+    async def detach_device(self, entry: Opened, dev: str) -> None:
+        if self.devices.get(dev) is not entry:
             return
         del self.devices[dev]
-        comp = self.computers.get(current[1])
+        self._unpair_device(entry)
+        comp = self.computers.get(entry.instance)
         if comp is not None:
             await _safe_send(comp.conn, _device_status(dev, False))
 
     def device_conn(self, dev: str, instance: str) -> Conn | None:
         entry = self.devices.get(dev)
-        if entry is None or entry[1] != instance:
+        if entry is None or entry.instance != instance:
             return None
-        return entry[0]
+        return entry.conn
 
     async def revoke(self, dev: str, instance: str) -> None:
         comp = self.computers.get(instance)

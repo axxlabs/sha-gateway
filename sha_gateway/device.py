@@ -107,11 +107,10 @@ async def _authenticated(
         await conn.close(4401)
         return
     instance = auth.cert.instance
-    online = await hub.attach_device(conn, dev, instance)
+    online = await hub.attach_device(entry, dev, instance)
     if online is None:  # the computer is connected and doesn't list this device: revoked
         await conn.close(4403)
         return
-    hub.connections.pair(entry)
     frames = Bucket(rate=10, burst=40)
     await conn.send_frame(DeviceReady(online=online, sig=_proof(key, auth.nonce)))
     try:
@@ -143,7 +142,7 @@ async def _authenticated(
                     await conn.close(4400)
                     return
     finally:
-        await hub.detach_device(conn, dev)
+        await hub.detach_device(entry, dev)
 
 
 async def _pairing(conn: WsConn, hub: Hub, key: Ed25519PrivateKey, src: str, hello: PairHello) -> None:

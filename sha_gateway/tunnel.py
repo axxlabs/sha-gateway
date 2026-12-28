@@ -79,6 +79,9 @@ async def serve_tunnel(
     http: httpx.AsyncClient,
     reports: Reports | None = None,
 ) -> None:
+    if ws.headers.get("origin") is not None:
+        await ws.close(code=4401)
+        return
     src = source_of(ws)
     if not hub.tunnels_per_source.allow(src):
         await ws.close(code=4429)
