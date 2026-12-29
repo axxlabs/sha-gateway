@@ -15,6 +15,8 @@ The computer side is [sha-local-llm](https://github.com/axxlabs/sha-local-llm); 
 - `/v1/tunnel`: computers connect out to it; both sides prove their keys (the computer pins the gateway's key).
 - `/v1/device`: apps connect with a binding certificate and a signature; or join a pairing with a rendezvous
   code (the pairing itself is end-to-end and needs a secret the gateway never sees).
+- Tells a computer that asks the address its connection comes from, so its browser can refuse the household's own
+  address on the internet. Nothing is kept of it.
 - Signs binding certificates on a computer's request. They only route frames; they never make a computer
   trust a device.
 - Relays Web Push payloads (already encrypted and authenticated by the computer) to the known push services,

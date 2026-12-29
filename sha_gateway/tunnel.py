@@ -43,10 +43,11 @@ from .protocol import (
     Report,
     ReportResult,
     Revoke,
+    Source,
     b64,
 )
 from .reports import Reports
-from .sources import source_of
+from .sources import address_of, source_of
 
 log = logging.getLogger("sha.gateway")
 
@@ -138,6 +139,8 @@ async def _tunnel(
     # After Ready: it may send device statuses
     if "gateway_release" in auth.features:  # on every connection: a computer that was away catches up
         await conn.send_frame(GatewayRelease(version=__version__))
+    if "source" in auth.features and (address := address_of(ws)):
+        await conn.send_frame(Source(address=address))
     entry.instance = instance
     if routes:  # a computer people use, not a fresh key
         hub.connections.pair(entry)

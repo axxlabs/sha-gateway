@@ -24,6 +24,16 @@ def source(address: str | None) -> str:
     return str(ip)
 
 
+def address_of(ws) -> str:
+    """The client's own address, "" when it can't be read: said back to a computer, never kept."""
+    client = getattr(ws, "client", None)
+    try:
+        ip = ipaddress.ip_address(client.host if client else "")
+    except ValueError:
+        return ""
+    return str(getattr(ip, "ipv4_mapped", None) or ip)
+
+
 def source_of(ws) -> str:
     """The source of a WebSocket's client, as the proxy in front names it (see `__main__`)."""
     client = getattr(ws, "client", None)
