@@ -29,7 +29,7 @@ class Settings:
     # Open connections: in total, from one source, and the life of a tunnel with no pairing
     max_connections: int = 10_000
     max_connections_per_source: int = 100
-    unpaired_seconds: float = 900
+    unpaired_seconds: float = 300
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -52,5 +52,5 @@ class Settings:
             control_socket=os.environ.get("SHA_GW_CONTROL_SOCKET", "sha-gateway-control"),
             max_connections=int(os.environ.get("SHA_GW_MAX_CONNECTIONS", "10000")),
             max_connections_per_source=int(os.environ.get("SHA_GW_MAX_CONNECTIONS_PER_SOURCE", "100")),
-            unpaired_seconds=float(os.environ.get("SHA_GW_UNPAIRED_SECONDS", "900")),
+            unpaired_seconds=float(os.environ.get("SHA_GW_UNPAIRED_SECONDS", "300")),
         )

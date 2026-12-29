@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import time
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -53,21 +54,70 @@ log = logging.getLogger("sha.gateway")
 
 AUTH_TIMEOUT = 10
 PAIRING_ENDS = ("ok", "error")
+QUEUE_BYTES = 4_000_000  # frames waiting for one connection; one frame always fits
+WRITE_SECONDS = 30  # one write that takes longer: the connection is stuck
+MESSAGE_LIMIT = "sha.message_limit"  # in the scope's extensions: sets the largest message of this connection
+FIRST_MESSAGE_BYTES = 512_000  # until a connection says who it is: room for a computer's certificates
+UNPAIRED_MESSAGE_BYTES = 64_000  # a pairing device, and a computer with no device yet
 
 
 class WsConn:
-    """One WebSocket, with serialised sends."""
+    """One WebSocket. Frames wait in its own queue and one task writes them, so a slow peer holds up nobody
+    else: whoever sends to it waits only for room in the queue, and only a write that doesn't finish closes it."""
 
     def __init__(self, ws: WebSocket) -> None:
         self.ws = ws
-        self._lock = asyncio.Lock()
+        self._outbox: asyncio.Queue[str | None] = asyncio.Queue()
+        self._queued = 0
+        self._room = asyncio.Event()
+        self._closing = False
+        self._done = False
+        self._writer = asyncio.create_task(self._write())
 
-    async def send_frame(self, frame) -> None:
-        async with self._lock:
-            await self.ws.send_text(frame.model_dump_json(exclude_none=True))
+    async def send_frame(self, frame, patience: float | None = None) -> None:
+        """Queue a frame, waiting up to `patience` seconds (None: as long as it takes) for room. Raises when
+        the connection is closed or no room came."""
+        text = frame.model_dump_json(exclude_none=True)
+        async with asyncio.timeout(patience):
+            while self._queued and self._queued + len(text) > QUEUE_BYTES and not self._closing:
+                self._room.clear()
+                await self._room.wait()
+        if self._closing:
+            raise ConnectionError("closed")
+        self._queued += len(text)
+        self._outbox.put_nowait(text)
+
+    async def _write(self) -> None:
+        try:
+            while (text := await self._outbox.get()) is not None:
+                async with asyncio.timeout(WRITE_SECONDS):
+                    await self.ws.send_text(text)
+                self._queued -= len(text)
+                self._room.set()
+        except Exception:
+            self._closing = True
+            with contextlib.suppress(Exception):
+                await self.ws.close(code=4408)
+        finally:
+            self._closing = self._done = True
+            self._room.set()
+
+    def limit_messages(self, size: int) -> None:
+        """The largest message this connection may send from now on, where the server can set it."""
+        limit = self.ws.scope.get("extensions", {}).get(MESSAGE_LIMIT)
+        if limit is not None:
+            limit(size)
 
     async def close(self, code: int = 1000) -> None:
-        with contextlib.suppress(RuntimeError):
+        """Write what is queued, then close."""
+        if not self._closing:
+            self._closing = True
+            self._room.set()
+            self._outbox.put_nowait(None)
+        if not self._done:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self._writer, WRITE_SECONDS)
+        with contextlib.suppress(Exception):  # already closed, or the peer is gone
             await self.ws.close(code=code)
 
 
@@ -94,10 +144,14 @@ async def serve_tunnel(
     try:
         await ws.accept()
         conn = entry.conn = WsConn(ws)
-        if entry.evicted:  # closed to make room while it was opening
-            await conn.close(4429)
-            return
-        await _tunnel(ws, conn, entry, hub, key, billing, vapid, http, reports or Reports(None), src)
+        try:
+            if entry.evicted:  # closed to make room while it was opening
+                await conn.close(4429)
+                return
+            with contextlib.suppress(ConnectionError):
+                await _tunnel(ws, conn, entry, hub, key, billing, vapid, http, reports or Reports(None), src)
+        finally:
+            await conn.close()
     finally:
         hub.connections.release(entry)
 
@@ -133,7 +187,8 @@ async def _tunnel(
         await conn.close(4402)
         return
     instance = auth.instance
-    routes = [c.device for c in auth.certs if cert_valid(c, gateway_public, instance)]
+    certs = [c for c in auth.certs if cert_valid(c, gateway_public, instance)]
+    routes = [c.device for c in certs]
     rejected = [c.device for c in auth.certs if c.device not in routes]
     await conn.send_frame(Ready(sig=sign(key, handshake_message(auth.nonce)), routes=routes, rejected=rejected))
     # After Ready: it may send device statuses
@@ -143,7 +198,10 @@ async def _tunnel(
         await conn.send_frame(Source(address=address))
     entry.instance = instance
     if routes:  # a computer people use, not a fresh key
-        hub.connections.pair(entry)
+        conn.limit_messages(MAX_FRAME_BYTES)
+        hub.connections.pair(entry, min(c.issued for c in certs))
+    else:
+        conn.limit_messages(UNPAIRED_MESSAGE_BYTES)
     await hub.attach_computer(conn, instance, set(routes), frozenset(auth.features))
     log.info("computer connected (%d devices, %d rejected)", len(routes), len(rejected))
     try:
@@ -189,6 +247,8 @@ async def _frames(
             return  # replaced by a newer connection
         match frame:
             case E2E():
+                if not hub.computer_bytes.allow(instance, len(raw)):  # over its rate: read it more slowly
+                    await asyncio.sleep(len(raw) / hub.computer_bytes.rate)
                 dconn = hub.device_conn(frame.dev, instance) if frame.dev in comp.devices else None
                 if dconn is None or not await hub.deliver(dconn, DevE2E(box=frame.box)):
                     await conn.send_frame(DeviceStatus(dev=frame.dev, online=False))
@@ -220,7 +280,9 @@ async def _frames(
                     continue
                 cert = issue_cert(key, frame.device, instance, frame.tag)
                 comp.devices.add(frame.device)
-                hub.connections.pair(entry)
+                if not entry.paired:
+                    conn.limit_messages(MAX_FRAME_BYTES)
+                    hub.connections.pair(entry, time.time())
                 await conn.send_frame(CertIssued(id=frame.id, cert=cert))
             case Push():
                 # Only for a computer that has a pairing: a fresh key can't make the gateway sign pushes
@@ -243,7 +305,7 @@ async def _frames(
                     not entry.paired
                     or not hub.reports.allow(instance)
                     or not hub.reports_per_source.allow(src)
-                    or not hub.reports_global.allow("all")
+                    or not hub.reports_of(entry).allow("all")
                 ):
                     await conn.send_frame(ReportResult(id=frame.id, ok=False, code="rate_limited"))
                 else:

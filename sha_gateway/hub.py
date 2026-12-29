@@ -20,9 +20,12 @@ from .pairing import PairingCodes
 
 log = logging.getLogger("sha.gateway")
 
+SEND_TIMEOUT = 5  # how long a frame waits for room in a connection's queue
+YOUNG_PAIRING = 86_400
+
 
 class Conn(Protocol):
-    async def send_frame(self, frame) -> None: ...
+    async def send_frame(self, frame, patience: float | None = None) -> None: ...
     async def close(self, code: int = 1000) -> None: ...
 
 
@@ -104,6 +107,7 @@ class Opened:
     conn: Conn | None = None
     instance: str = ""  # its computer, once it authenticated
     paired: bool = False  # a computer with one or more routes, or a device its connected computer lists
+    since: float = 0.0  # when its oldest certificate was signed: the gateway's own date, which nobody can backdate
     evicted: bool = False  # closed to make room; closed again on accept if it wasn't open yet
     released: bool = False
 
@@ -112,15 +116,25 @@ class Connections:
     """The one registry of open sockets: a maximum for each source and a maximum in total.
 
     At the total maximum, the oldest connection with no pairing is closed to admit the new one, so strangers can
-    fill the room only with connections that are the first to go.
+    fill the room only with connections that are the first to go. Anyone can pair a computer and a device of
+    their own, so among paired connections the newest pairing goes first: a new connection is let in above the
+    maximum, and once it has shown its pairing the one whose certificate is newest is closed. Filling the room
+    with pairings made today closes nobody who paired before.
     """
 
-    def __init__(self, total: int, per_source: int, clock=time.monotonic) -> None:
-        self.total, self.per_source, self.clock = total, per_source, clock
+    def __init__(self, total: int, per_source: int, lone_tunnels: int = 3, clock=time.monotonic) -> None:
+        self.total, self.per_source, self.lone_tunnels, self.clock = total, per_source, lone_tunnels, clock
+        self._lone_tunnels: dict[str, int] = {}  # source → tunnels with no pairing
+        self._evicting: set[asyncio.Task] = set()
         self._open: dict[Opened, None] = {}  # oldest first
         self._unpaired: dict[Opened, None] = {}  # oldest first
         self._per_source: dict[str, int] = {}
-        self.counts = {"refused: source limit": 0, "refused: total limit": 0, "closed: unpaired": 0}
+        self.counts = {
+            "refused: source limit": 0,
+            "refused: total limit": 0,
+            "closed: unpaired": 0,
+            "closed: newest pairing": 0,
+        }
 
     def __len__(self) -> int:
         return len(self._open)
@@ -133,22 +147,49 @@ class Connections:
         if self._per_source.get(source, 0) >= self.per_source:
             self.counts["refused: source limit"] += 1
             return None
+        if kind == "tunnel" and self._lone_tunnels.get(source, 0) >= self.lone_tunnels:
+            self.counts["refused: source limit"] += 1
+            return None
         if len(self._open) >= self.total:
-            if not self._unpaired:
+            if self._unpaired:
+                victim = next(iter(self._unpaired))
+                self.counts["closed: unpaired"] += 1
+                await self.evict(victim)
+            elif len(self._open) >= self.total + self.per_source:
                 self.counts["refused: total limit"] += 1
                 return None
-            victim = next(iter(self._unpaired))
-            self.counts["closed: unpaired"] += 1
-            await self.evict(victim)
         entry = Opened(source, kind, self.clock(), conn)
         self._open[entry] = None
-        self._unpaired[entry] = None
+        self._lone(entry, True)
         self._per_source[source] = self._per_source.get(source, 0) + 1
         return entry
 
-    def pair(self, entry: Opened) -> None:
-        entry.paired = True
-        self._unpaired.pop(entry, None)
+    def _lone(self, entry: Opened, lone: bool) -> None:
+        if lone == (entry in self._unpaired):
+            return
+        if lone:
+            self._unpaired[entry] = None
+        else:
+            del self._unpaired[entry]
+        if entry.kind == "tunnel":
+            left = self._lone_tunnels.get(entry.source, 0) + (1 if lone else -1)
+            if left > 0:
+                self._lone_tunnels[entry.source] = left
+            else:
+                self._lone_tunnels.pop(entry.source, None)
+
+    def pair(self, entry: Opened, since: float) -> None:
+        """`since`: when the gateway signed the oldest certificate of this pairing."""
+        if entry.released:
+            return
+        entry.paired, entry.since = True, since
+        self._lone(entry, False)
+        if len(self._open) > self.total:
+            newest = max((e for e in self._open if e.paired), key=lambda e: e.since)
+            self.counts["closed: newest pairing"] += 1
+            closing = asyncio.ensure_future(self.evict(newest))
+            self._evicting.add(closing)
+            closing.add_done_callback(self._evicting.discard)
 
     def unpair(self, entry: Opened) -> None:
         if not entry.paired:
@@ -156,7 +197,7 @@ class Connections:
         entry.paired = False
         if not entry.released:
             entry.opened = self.clock()
-            self._unpaired[entry] = None
+            self._lone(entry, True)
 
     async def evict(self, entry: Opened) -> None:
         """Close it (4429) and free its place now; its own `release` later changes nothing."""
@@ -170,8 +211,8 @@ class Connections:
         if entry.released:
             return
         entry.released = True
+        self._lone(entry, False)
         self._open.pop(entry, None)
-        self._unpaired.pop(entry, None)
         left = self._per_source.get(entry.source, 0) - 1
         if left > 0:
             self._per_source[entry.source] = left
@@ -206,11 +247,12 @@ class Hub:
         self,
         max_connections: int = 10_000,
         max_per_source: int = 100,
-        unpaired_seconds: float = 900,
+        unpaired_seconds: float = 300,
         paired_devices_per_computer: int = 64,
     ) -> None:
         self.computers: dict[str, Computer] = {}  # instance → computer
         self.devices: dict[str, Opened] = {}  # device key → its connection, with its instance
+        self.devices_of: dict[str, dict[str, Opened]] = {}  # instance → the same connections, by device key
         self.paired_devices_per_computer = paired_devices_per_computer
         self.pairing = PairingCodes()
         self.cut_conns: dict[Conn, asyncio.Task] = {}
@@ -221,6 +263,8 @@ class Hub:
         self.pushes = RateLimiter(rate=2, burst=60)  # per computer
         self.reports = RateLimiter(rate=5 / 3600, burst=5)  # per computer
         self.reports_global = RateLimiter(rate=100 / 86400, burst=100)
+        self.reports_young = RateLimiter(rate=20 / 86400, burst=20)  # all pairings under a day old together
+        self.computer_bytes = RateLimiter(rate=4_000_000, burst=64_000_000)  # per computer, relayed to devices
         # Per source: new connections, failed pairing guesses, pairing codes asked for, reports
         self.conns_per_source = RateLimiter(rate=1, burst=30)
         self.tunnels_per_source = RateLimiter(rate=10 / 60, burst=10)
@@ -233,13 +277,20 @@ class Hub:
             closing = self.cut_conns[conn] = asyncio.create_task(_safe_close(conn, code))
             closing.add_done_callback(lambda _: self.cut_conns.pop(conn, None))
 
-    async def deliver(self, conn: Conn, frame) -> bool:
+    async def deliver(self, conn: Conn, frame, patience: float | None = SEND_TIMEOUT) -> bool:
+        """Queue a frame for a connection. One that makes no room within `patience` seconds is cut; None waits
+        for room as long as the connection lives."""
         if conn in self.cut_conns:
             return False
-        if not await _safe_send(conn, frame):
+        if not await _safe_send(conn, frame, patience):
             self.cut(conn, 4408)
             return False
         return True
+
+    def reports_of(self, entry: Opened) -> RateLimiter:
+        """The daily room for problem reports this computer draws on: pairings made in the last day share a
+        small one of their own, so a pairing made for the purpose can't use up everybody's."""
+        return self.reports_young if entry.since > time.time() - YOUNG_PAIRING else self.reports_global
 
     async def close_unpaired_tunnels(self, now: float | None = None) -> int:
         """Close each tunnel that has had no pairing for its whole unpaired life, unless it has a live pairing
@@ -251,7 +302,7 @@ class Hub:
                 continue
             comp = self.computers.get(entry.instance) if entry.instance else None
             if comp is not None and comp.conn is entry.conn and comp.devices:
-                self.connections.pair(entry)
+                self.connections.pair(entry, entry.since or time.time())
                 continue
             if entry.instance and self.pairing.live_for(entry.instance, now):
                 continue
@@ -270,9 +321,7 @@ class Hub:
         if old is not None:
             self.cut(old.conn, 4409)
         # Devices already connected for this instance: tell them, and drop any the computer no longer lists.
-        for dev, dentry in list(self.devices.items()):
-            if dentry.instance != instance:
-                continue
+        for dev, dentry in list(self.devices_of.get(instance, {}).items()):
             self.connections.unpair(dentry)
             if dev in devices:
                 self._pair_device(comp, dentry)
@@ -286,10 +335,9 @@ class Hub:
         if current is None or current.conn is not conn:
             return
         del self.computers[instance]
-        for dentry in list(self.devices.values()):
-            if dentry.instance == instance:
-                self.connections.unpair(dentry)
-                await self.deliver(dentry.conn, _computer_status(False))
+        for dentry in list(self.devices_of.get(instance, {}).values()):
+            self.connections.unpair(dentry)
+            await self.deliver(dentry.conn, _computer_status(False))
 
     def computer(self, instance: str) -> Computer | None:
         return self.computers.get(instance)
@@ -309,7 +357,7 @@ class Hub:
 
     def _pair_device(self, comp: Computer, entry: Opened) -> None:
         if not entry.paired and comp.paired_devices < self.paired_devices_per_computer:
-            self.connections.pair(entry)
+            self.connections.pair(entry, entry.since)
             comp.paired_devices += 1
 
     def _unpair_device(self, entry: Opened) -> None:
@@ -326,10 +374,11 @@ class Hub:
             return None
         entry.instance = instance
         old = self.devices.get(dev)
-        self.devices[dev] = entry
         if old is not None and old is not entry:
-            self._unpair_device(old)
+            self._forget_device(old, dev)
             self.cut(old.conn, 4409)
+        self.devices[dev] = entry
+        self.devices_of.setdefault(instance, {})[dev] = entry
         if comp is not None:
             self._pair_device(comp, entry)
             await _safe_send(comp.conn, _device_status(dev, True))
@@ -338,11 +387,18 @@ class Hub:
     async def detach_device(self, entry: Opened, dev: str) -> None:
         if self.devices.get(dev) is not entry:
             return
-        del self.devices[dev]
-        self._unpair_device(entry)
+        self._forget_device(entry, dev)
         comp = self.computers.get(entry.instance)
         if comp is not None:
             await _safe_send(comp.conn, _device_status(dev, False))
+
+    def _forget_device(self, entry: Opened, dev: str) -> None:
+        del self.devices[dev]
+        siblings = self.devices_of[entry.instance]
+        del siblings[dev]
+        if not siblings:
+            del self.devices_of[entry.instance]
+        self._unpair_device(entry)
 
     def device_conn(self, dev: str, instance: str) -> Conn | None:
         entry = self.devices.get(dev)
@@ -374,12 +430,9 @@ def _device_status(dev: str, online: bool):
     return DeviceStatus(dev=dev, online=online)
 
 
-SEND_TIMEOUT = 5
-
-
-async def _safe_send(conn: Conn, frame) -> bool:
+async def _safe_send(conn: Conn, frame, patience: float | None = SEND_TIMEOUT) -> bool:
     try:
-        await asyncio.wait_for(conn.send_frame(frame), timeout=SEND_TIMEOUT)
+        await conn.send_frame(frame, patience)
     except Exception:
         return False
     return True

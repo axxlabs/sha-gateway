@@ -11,12 +11,30 @@ import logging
 import os
 
 import uvicorn
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 from .app import create_app
 from .config import Settings
+from .tunnel import FIRST_MESSAGE_BYTES, MESSAGE_LIMIT
 
 # Proxies the gateway believes about the client's address: loopback and private networks only (a container network)
 PRIVATE_NETWORKS = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+
+
+class LimitedMessages(WebSocketsSansIOProtocol):
+    """A connection starts with a small message limit, and the app raises it once it knows who connected: what
+    the server holds of a message still arriving is what a stranger can make it hold."""
+
+    def handle_connect(self, event) -> None:
+        self.limit_messages(FIRST_MESSAGE_BYTES)
+        super().handle_connect(event)
+        if self.response.status_code == 101:
+            self.scope["extensions"][MESSAGE_LIMIT] = self.limit_messages
+
+    def limit_messages(self, size: int) -> None:
+        if not hasattr(self.conn, "max_message_size"):
+            raise RuntimeError("this websockets version has no per-connection message limit")
+        self.conn.max_message_size = size
 
 
 def main() -> None:
@@ -27,6 +45,7 @@ def main() -> None:
     common = {
         "access_log": False,
         "log_level": "warning",
+        "ws": LimitedMessages,
         "ws_max_size": 3_000_000,
         # Frames are ciphertext and don't compress; the compressor would only cost memory on each connection
         "ws_per_message_deflate": False,

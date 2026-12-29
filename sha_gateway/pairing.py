@@ -45,16 +45,16 @@ class PairingCodes:
         self._codes[code] = Pending(instance, now + LIFETIME)
         return code
 
-    def join(self, code: str, device: Any, now: float | None = None) -> tuple[str, Any] | None:
-        """A device joins with a code: returns the instance and the device it replaces, or None (unknown, expired
-        or its certificate already signed)."""
+    def join(self, code: str, device: Any, now: float | None = None) -> str | None:
+        """A device joins with a code: returns the instance, or None (unknown, expired, its certificate already
+        signed, or a device is in it now: whoever joined first is never pushed out)."""
         now = time.monotonic() if now is None else now
         self._sweep(now)
         pending = self._codes.get(code)
-        if pending is None or pending.cert_issued:
+        if pending is None or pending.cert_issued or pending.device is not None:
             return None
-        replaced, pending.device = pending.device, device
-        return pending.instance, replaced
+        pending.device = device
+        return pending.instance
 
     def leave(self, code: str, device: Any) -> None:
         pending = self._codes.get(code)
